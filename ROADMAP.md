@@ -9,4 +9,4 @@
 - **Phase 6 · Assistant.** Add the Luna-default chat and guided setup, category permissions, one-time disclosure review, typed change proposals, local approval, and audit with undo.
 - **Phase 7 · Release.** Verify installation, upgrades, backup recovery, security, and performance on the target PC.
 
-Phases 4 and 5 have synthetic automated and desktop coverage. Live Massive retrieval remains pending an authorized API key. Phase 6 adds public research as a separate chat mode. Live web search availability depends on the connected ChatGPT plan and selected model.
+Phases 4 and 5 have synthetic automated and desktop coverage. Live Massive retrieval remains pending an authorized API key. Phase 6 adds public research as a separate chat mode. Live Luna verification passed guided setup, scoped sharing, and local save approval. The connected ChatGPT session returned no completed public web search.

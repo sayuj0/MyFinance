@@ -59,3 +59,11 @@ The Windows development environment, standalone Tauri prototype, local SQLite fi
 - The frontend production build and release Clippy with warnings denied passed. All 48 automated Rust tests passed. Synthetic coverage includes separate read and write approvals, persistence across schema migration, salary and paycheck updates, vacation savings, investment watchlists, Overview reordering, stale reviews, and undo.
 - The isolated Windows rehearsal opened the Assistant with Luna, changed the synthetic preference to Sol, checked that the drawer used Sol, and displayed the category permission controls. Live Phase 6 ChatGPT calls and public web research remain unverified. No personal financial records were used.
 - The standard 0.7.0 x64 NSIS installer was built and its product version was verified. The Windows UI checks used the isolated synthetic build.
+
+### Live Luna verification
+
+- The existing ChatGPT plan connection listed GPT-6 Luna and streamed guided setup questions for an empty synthetic workspace. The live run exposed duplicate questions from overlapping interim and final messages. The workspace build now displays one final reply, and a live rerun verified the streamed and final text matched.
+- Scoped data sharing rejected a request before local review. The exact synthetic income profile was previewed and approved, then Luna returned its $96,000 salary. A later request excluded the approved financial values.
+- Luna proposed a new synthetic profile with an $84,000 salary and $2,450 take-home pay. Preview left the database and audit trail unchanged. One approval saved the profile and its audit entry. Duplicate approval was rejected and undo restored the empty workspace.
+- Public web research produced no completed search with the standard requested or automatic tool selection. The explicit preview tool returned HTTP 400. MyFinance withheld unverified answers. OpenAI documents that web search through the connection depends on model and account or workspace policy. [Sign in with ChatGPT preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+- Release Clippy and 49 automated Rust tests passed. The live checks used disposable databases and the existing authorized ChatGPT connection.

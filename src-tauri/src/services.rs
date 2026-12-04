@@ -149,6 +149,7 @@ pub async fn response_stream(
 struct StreamParser {
     pending: Vec<u8>,
     event: Vec<u8>,
+    commentary: std::collections::HashSet<u64>,
 }
 
 impl StreamParser {
@@ -179,7 +180,16 @@ impl StreamParser {
                 let value: Value = serde_json::from_slice(&data)
                     .map_err(|_| "ChatGPT returned an unreadable stream event.")?;
                 match value["type"].as_str() {
-                    Some("response.output_text.delta") => {
+                    Some("response.output_item.added")
+                        if value["item"]["phase"] == "commentary" =>
+                    {
+                        if let Some(index) = value["output_index"].as_u64() {
+                            self.commentary.insert(index);
+                        }
+                    }
+                    Some("response.output_text.delta")
+                        if !value["output_index"].as_u64().is_some_and(|index| self.commentary.contains(&index)) =>
+                    {
                         if let Some(delta) = value["delta"].as_str() {
                             on_delta(delta);
                         }
@@ -212,9 +222,16 @@ impl StreamParser {
     }
 }
 
+pub fn text_phase(output: &[Value]) -> Option<&'static str> {
+    ["final_answer", "commentary"].into_iter()
+        .find(|phase| output.iter().any(|item| item["phase"] == *phase))
+}
+
 pub fn text(output: &[Value]) -> String {
+    let has_final_answer = text_phase(output) == Some("final_answer");
     output
         .iter()
+        .filter(|item| !has_final_answer || item["phase"] == "final_answer")
         .filter_map(|item| item["content"].as_array())
         .flatten()
         .filter(|entry| entry["type"] == "output_text")
@@ -488,6 +505,30 @@ mod tests {
         assert!(StreamParser::default()
             .push_test(b"data: {\"type\":\"response.failed\"}\n\n")
             .is_err());
+    }
+
+    #[test]
+    fn streams_final_text_without_repeating_commentary_in_the_answer() {
+        let events = [
+            json!({"type":"response.output_item.added","output_index":1,"item":{"type":"message","phase":"commentary"}}),
+            json!({"type":"response.output_text.delta","output_index":1,"delta":"What is your salary?"}),
+            json!({"type":"response.output_item.added","output_index":2,"item":{"type":"message","phase":"final_answer"}}),
+            json!({"type":"response.output_text.delta","output_index":2,"delta":"What is your annual salary?"}),
+        ];
+        let mut stream = StreamParser::default();
+        let mut displayed = String::new();
+        for event in events {
+            stream.push(format!("data: {event}\n\n").as_bytes(), &mut |delta| displayed.push_str(delta)).unwrap();
+        }
+        assert_eq!(displayed, "What is your annual salary?");
+        let commentary = json!({"type":"message","phase":"commentary","content":[
+            {"type":"output_text","text":"What is your salary?"}
+        ]});
+        let answer = json!({"type":"message","phase":"final_answer","content":[
+            {"type":"output_text","text":"What is your annual salary?"}
+        ]});
+        assert_eq!(text(std::slice::from_ref(&commentary)), "What is your salary?");
+        assert_eq!(text(&[commentary, answer]), displayed);
     }
 
     #[test]

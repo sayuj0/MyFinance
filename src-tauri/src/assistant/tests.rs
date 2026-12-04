@@ -370,3 +370,5 @@ fn phase_five_database_migrates_without_losing_records_or_model_preference() {
     assert_eq!(finance::load(&migrated).unwrap().accounts[0].id, "fixture");
     assert!(audit(&migrated).unwrap().is_empty());
 }
+
+mod live;
