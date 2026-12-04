@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import "./diagnostics.css";
+import { BalanceChart, HistoryChart } from "./overview-charts";
+import type { Snapshot } from "./overview-data";
 
 type Summary = {
   salaryCents: number;
@@ -29,6 +31,15 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 const reportTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 const errorText = (error: unknown) =>
   typeof error === "string" ? error : "The operation failed. Try again.";
+
+const chartFixture: Snapshot[] = [
+  { date: "2026-06-30", assetsMinor: "4185000", liabilitiesMinor: "1297500" },
+  { date: "2026-08-31", assetsMinor: "4324000", liabilitiesMinor: "1267000" },
+  { date: "2026-09-30", assetsMinor: "4278000", liabilitiesMinor: "1249000" },
+  { date: "2026-10-31", assetsMinor: "4540000", liabilitiesMinor: "1220000" },
+  { date: "2026-11-27", assetsMinor: "4692300", liabilitiesMinor: "1205400" },
+  { date: "2026-12-02", assetsMinor: "4782100", liabilitiesMinor: "1204800" },
+];
 
 function Status({ result }: { result?: Result }) {
   return (
@@ -171,6 +182,14 @@ export function Diagnostics({ preferredModel, privacyMode, onConnectionChange }:
   const canRun = Boolean(model && connection?.planEnabled && planOnly && !pending);
   return (
     <div className="diagnostics" aria-busy={pending}>
+      <section className="surface chart-diagnostics" aria-label="Synthetic chart preview">
+        <h2>Synthetic chart preview</h2>
+        <p>Explore the Overview charts with sample balances.</p>
+        <div className="dashboard-grid">
+          <div className="widget-wide"><HistoryChart snapshots={chartFixture} privateView={privacyMode} /></div>
+          <div className="widget-small"><BalanceChart snapshot={chartFixture.at(-1)} privateView={privacyMode} /></div>
+        </div>
+      </section>
 
       <section className="card fixture" aria-labelledby="fixture-title">
         <div className="section-title">

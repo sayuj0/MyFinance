@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Mutex, time::Duration};
 
 pub const DEFAULT_MODEL: &str = "gpt-6-luna";
-pub const CURRENT_SCHEMA: i64 = 2;
+pub const CURRENT_SCHEMA: i64 = 3;
 const APPLICATION_ID: i64 = 0x4D59464E;
 
 const INITIAL_SCHEMA: &str = "
@@ -35,6 +35,17 @@ ALTER TABLE preferences ADD COLUMN compact_navigation INTEGER NOT NULL DEFAULT 0
     CHECK (compact_navigation IN (0, 1));
 ALTER TABLE preferences ADD COLUMN privacy_mode INTEGER NOT NULL DEFAULT 0
     CHECK (privacy_mode IN (0, 1));";
+
+const OVERVIEW_SCHEMA: &str = "
+CREATE TABLE net_worth_snapshots (
+    captured_on TEXT PRIMARY KEY NOT NULL CHECK (length(captured_on) = 10 AND date(captured_on) IS captured_on),
+    assets_minor INTEGER NOT NULL CHECK (assets_minor BETWEEN 0 AND 9007199254740991),
+    liabilities_minor INTEGER NOT NULL CHECK (liabilities_minor BETWEEN 0 AND 9007199254740991)
+) STRICT;
+CREATE TABLE dashboard_layout (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    layout TEXT NOT NULL
+) STRICT;";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +188,10 @@ pub fn migrate(db: &mut Connection, target: i64) -> Result<(), String> {
     if current < 2 && target >= 2 {
         tx.execute_batch(VIEW_PREFERENCES).map_err(storage_error)?;
         current = 2;
+    }
+    if current < 3 && target >= 3 {
+        tx.execute_batch(OVERVIEW_SCHEMA).map_err(storage_error)?;
+        current = 3;
     }
     tx.pragma_update(None, "user_version", current)
         .map_err(storage_error)?;

@@ -2,6 +2,7 @@
 
 mod auth;
 mod backup;
+mod dashboard;
 mod fixture;
 mod services;
 mod workspace;
@@ -63,6 +64,27 @@ impl AppState {
 #[tauri::command]
 fn workspace_status(state: State<'_, AppState>) -> Result<WorkspaceStatus, String> {
     state.workspace.status()
+}
+
+#[tauri::command]
+fn overview_load(state: State<'_, AppState>) -> Result<dashboard::OverviewData, String> {
+    dashboard::load(&state.workspace)
+}
+
+#[tauri::command]
+fn overview_save_layout(
+    state: State<'_, AppState>,
+    layout: Vec<dashboard::LayoutItem>,
+) -> Result<Vec<dashboard::LayoutItem>, String> {
+    dashboard::save_layout(&state.workspace, layout)
+}
+
+#[tauri::command]
+fn overview_save_snapshot(
+    state: State<'_, AppState>,
+    input: dashboard::SnapshotInput,
+) -> Result<Vec<dashboard::Snapshot>, String> {
+    dashboard::save_snapshot(&state.workspace, input)
 }
 
 #[tauri::command]
@@ -370,6 +392,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_status,
+            overview_load,
+            overview_save_layout,
+            overview_save_snapshot,
             update_preference,
             backup_create,
             backup_restore,

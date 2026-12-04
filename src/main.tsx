@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowLeft, ArrowRight, Bell, Bot, ChartNoAxesCombined, CircleDollarSign, Eye,
+  ArrowRight, Bell, Bot, ChartNoAxesCombined, Eye,
   EyeOff, PanelLeftClose, PanelLeftOpen, Search, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import {
   standaloneDescriptions, utilityNavigation,
 } from "./navigation";
 import type { Route, TabId, TabRoute, View } from "./navigation";
+import { Overview } from "./overview";
 import { Settings } from "./settings";
 import type { SettingsTab } from "./settings";
 import { DEFAULT_MODEL, displayError, modelName } from "./workspace";
@@ -128,9 +129,8 @@ function App() {
             </header>
             {error && <p className="feedback dangerous" role="alert">{error}</p>}
             {!status && !error && <p className="work-status" role="status">Opening workspace…</p>}
-            {route === "overview" && status && (netWorthDetail
-              ? <NetWorthAnalysis back={() => navigate("overview")} />
-              : <Overview openNetWorth={() => navigate("overview", { view: "net-worth" })} />)}
+            {route === "overview" && status && <Overview detail={netWorthDetail} privateView={privacy}
+              navigate={({ page, view, settings }) => navigate(page, { view, settings })} />}
             {hasTabs(route) && activeTab && (
               <PageTabs route={route} label={selected.label} active={activeTab.id}
                 select={(id) => navigate(route, { view: id })} />
@@ -258,44 +258,6 @@ function NotificationCenter() {
         <h2 id="notification-heading">Notifications</h2>
         <p>No notifications yet.</p>
       </section>}
-    </div>
-  );
-}
-
-function Overview({ openNetWorth }: { openNetWorth: () => void }) {
-  return (
-    <div className="overview-grid">
-      <button className="surface primary-surface net-worth-widget" onClick={openNetWorth}
-        aria-label="Net Worth, open detailed analysis">
-        <span className="net-worth-label"><span className="tile-icon"><CircleDollarSign size={19} /></span>Net Worth</span>
-        <span className="net-worth-value" aria-label="Net worth unavailable">—</span>
-        <span className="muted">No recorded valuations yet.</span>
-        <span className="net-worth-link">View analysis <ArrowRight size={16} /></span>
-      </button>
-      <section className="surface overview-totals" aria-label="Assets and liabilities">
-        <dl>
-          <div><dt>Total assets</dt><dd aria-label="Assets unavailable">—</dd></div>
-          <div><dt>Total liabilities</dt><dd aria-label="Liabilities unavailable">—</dd></div>
-        </dl>
-      </section>
-    </div>
-  );
-}
-
-function NetWorthAnalysis({ back }: { back: () => void }) {
-  return (
-    <div className="net-worth-analysis">
-      <button className="surface-link back-link" onClick={back}><ArrowLeft size={16} /> Back to Overview</button>
-      <div className="overview-grid">
-        <section className="surface">
-          <h2>Asset and liability breakdown</h2>
-          <p>Dated assets and liabilities will appear here as balances are recorded.</p>
-        </section>
-        <section className="surface">
-          <h2>Net worth history</h2>
-          <p>No historical snapshots available.</p>
-        </section>
-      </div>
     </div>
   );
 }

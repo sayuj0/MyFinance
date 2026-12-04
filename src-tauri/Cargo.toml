@@ -1,6 +1,6 @@
 [package]
 name = "myfinance"
-version = "0.2.1"
+version = "0.3.1"
 description = "MyFinance local financial planning desktop application"
 edition = "2021"
 publish = false

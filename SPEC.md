@@ -25,3 +25,11 @@ The primary sidebar is ordered **Overview**, **Finances**, **Investments**, **Lo
 | Planning | What-If Simulator, Major Purchases, Tax Planner, Financial Calendar |
 
 Notifications open from the bell in the top-right toolbar. The command palette can open individual tabs and Net Worth Analysis. Backup and restore remains available in Settings as an optional workspace operation. Existing financial and planning requirements continue to apply in their new locations.
+
+## Phase 2 Overview
+
+Overview uses a responsive bento grid with individual cards for net worth, assets and liabilities, portfolio, cash flow, income, debt, retirement, savings goals, vacations, commitments, holdings, market watch, and AI insights. Each card opens its relevant detail view. Cards show missing values explicitly as their underlying financial modules become available.
+
+The Net Worth widget opens Net Worth Analysis. Users can record or edit dated USD snapshots of their total assets and liabilities. These manual summaries use integer cents and stand independently of underlying account valuations. The history chart plots only recorded dates, supports 1W, 1M, 3M, YTD, 1Y, and ALL, and supports pointer or keyboard inspection. The balance ring breaks down the last recorded assets and liabilities. Financial privacy masks balances and chart values. Diagnostics provides a synthetic chart preview.
+
+Customize opens a layout editing session. Users can drag cards or move them with keyboard-accessible controls, choose their widths, hide and show them, or restore the default. Save layout persists the complete configuration in the workspace. Cancel discards the draft.

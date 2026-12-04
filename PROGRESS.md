@@ -20,3 +20,11 @@ The Windows development environment, standalone Tauri prototype, local SQLite fi
 - The 17-test optimized Rust suite verified encrypted synthetic round trips, migration, and rejection of wrong, altered, and unsupported archives. The native backup rehearsal was canceled at the user’s request.
 - The 0.2.1 shell reduces the sidebar to seven workspace entries and two bottom utilities. Finances, Investments, and Planning contain the 12 requested tabs. Net Worth Analysis opens from Overview and the command palette. Notifications open from the toolbar bell.
 - The 0.2.1 installer upgraded the rehearsal installation, preserved its SQLite preference row, and relaunched from the desktop shortcut. Native checks confirmed all three tab groups, the Net Worth widget, the notification bell, and Ctrl+K opening Financial Calendar directly in Planning. The production frontend build and all 17 optimized Rust tests passed.
+
+## Phase 2 Overview
+
+- The 0.3.1 Windows build adds 13 dashboard widgets, Net Worth Analysis, and SQLite schema 3 for dated USD balance snapshots and saved dashboard layouts. Cards whose financial modules are pending display unavailable values.
+- TypeScript, the production frontend build, Rust formatting, and Clippy with warnings denied passed. All 19 optimized Rust tests passed, including snapshot validation and layout persistence after reopening the database. Frontend smoke checks covered date filters, amount conversion, and widget ordering.
+- The x64 installer upgraded the rehearsal installation from 0.2.1 to 0.3.0 and then to 0.3.1. A layout changed in the installed app survived the second upgrade and relaunched with the card order, width, and visibility intact. Native checks confirmed drag reordering, move buttons, width selection, show and hide, and saving and restoring the default layout.
+- Native navigation checks opened Net Worth Analysis and the Investments Portfolio tab from dashboard cards, and opened the notification panel from the bell. The snapshot form opened and was canceled with no records added to the workspace.
+- The synthetic chart preview verified weekly range filtering, inspection of net worth points with the keyboard, and selecting liabilities in the balance ring. No sample financial balances were written to the workspace. The app was left on Overview with its default widget layout.

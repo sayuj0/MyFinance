@@ -1,5 +1,11 @@
 # Testing
 
+## Phase 2
+
+The optimized Rust tests exercise the schema 3 migration, snapshot input validation and chronology, and persistence of a reordered, resized, hidden layout across reopen. Frontend checks cover time-range boundaries, exact cent formatting and parsing, and widget moves.
+
+For the native smoke check, open Overview on the updated installation, verify that widgets show empty states without financial records, exercise Customize and reopen the app to confirm the layout persists. Use the synthetic chart preview under **Settings → Diagnostics** to check history range filtering, keyboard inspection, and the balance ring without adding sample data to the workspace.
+
 ## Phase 1
 
 Run the optimized test suite with `cargo test --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml` after building the frontend. Phase 1 tests exercise schema migration, a persisted Luna default and model changes, and encrypted round trips with synthetic accounts and integer-cent valuations. They also check wrong passphrases, tampering, unsupported database versions, unexpected schema objects, and failed recovery-copy writes.

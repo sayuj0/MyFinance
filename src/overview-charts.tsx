@@ -1,0 +1,155 @@
+import { ChartNoAxesCombined, EyeOff, PieChart } from "lucide-react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  formatAmount, formatSnapshotDate, netAmount, ranges, snapshotsInRange,
+} from "./overview-data";
+import type { Range, Snapshot } from "./overview-data";
+
+const compactMoney = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1,
+});
+const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const dateValue = (date: string) => Date.parse(date + "T00:00:00Z");
+const width = 620;
+const height = 148;
+const inset = 7;
+
+export function ChartEmpty({ children, privateView = false }: { children: ReactNode; privateView?: boolean }) {
+  return (
+    <div className="chart-empty">
+      {privateView ? <EyeOff size={18} aria-hidden="true" /> : <ChartNoAxesCombined size={19} aria-hidden="true" />}
+      <span>{children}</span>
+    </div>
+  );
+}
+
+export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]; privateView: boolean }) {
+  const [range, setRange] = useState<Range>("ALL");
+  const [focusedDate, setFocusedDate] = useState<string>();
+  const fill = useId();
+  const axis = useId();
+  const visible = snapshotsInRange(snapshots, range);
+  const times = visible.map(({ date }) => dateValue(date));
+  const amounts = visible.map((item) => Number(netAmount(item)));
+  const first = times[0];
+  const last = times[times.length - 1];
+  const low = amounts.reduce((limit, value) => Math.min(limit, value), Infinity);
+  const high = amounts.reduce((limit, value) => Math.max(limit, value), -Infinity);
+  const spacing = Math.max(100, (high - low) * 0.16);
+  const bottom = low - spacing;
+  const top = high + spacing;
+  const points = visible.map((item, index) => ({
+    item,
+    x: first === last ? width / 2 : inset + (times[index] - first) / (last - first) * (width - 2 * inset),
+    y: inset + (top - amounts[index]) / (top - bottom) * (height - 2 * inset),
+  }));
+  const found = points.findIndex(({ item }) => item.date === focusedDate);
+  const current = found < 0 ? points.length - 1 : found;
+  const active = points[current];
+  const path = points.map(({ x, y }, i) => (i === 0 ? "M " : "L ") + x + " " + y).join(" ");
+  const area = points.length > 1 ? path + " L " + points.at(-1)!.x + " " + height + " L " + points[0].x + " " + height + " Z" : "";
+
+  return (
+    <div className="trend">
+      <div className="trend-toolbar">
+        <span className="trend-caption">Net worth history</span>
+        <div className="chart-ranges" role="group" aria-label="Net worth time range">
+          {ranges.map((next) => <button key={next} aria-pressed={next === range}
+            disabled={privateView} onClick={() => { setRange(next); setFocusedDate(undefined); }}>{next}</button>)}
+        </div>
+      </div>
+      {privateView ? <ChartEmpty privateView>Chart hidden by financial privacy</ChartEmpty> : !active ? (
+        <ChartEmpty>{snapshots.length ? "No snapshots in this range" : "No net worth snapshots yet"}</ChartEmpty>
+      ) : (
+        <>
+          <div className="chart-plot">
+            <div className="chart-axis" aria-hidden="true">
+              {[top, (top + bottom) / 2, bottom].map((value, index) =>
+                <span key={index}>{compactMoney.format(value / 100)}</span>)}
+            </div>
+            <svg viewBox={"0 0 " + width + " " + height} preserveAspectRatio="none"
+              tabIndex={0} role="group" aria-label="Interactive net worth history" aria-describedby={axis}
+              onKeyDown={(event) => {
+                let next: number;
+                if (event.key === "ArrowLeft") next = Math.max(0, current - 1);
+                else if (event.key === "ArrowRight") next = Math.min(points.length - 1, current + 1);
+                else if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = points.length - 1;
+                else return;
+                event.preventDefault();
+                setFocusedDate(points[next].item.date);
+              }}
+              onPointerMove={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const x = (event.clientX - rect.left) / rect.width * width;
+                const best = points.reduce((closest, point) =>
+                  Math.abs(point.x - x) < Math.abs(closest.x - x) ? point : closest);
+                setFocusedDate(best.item.date);
+              }}
+              onPointerLeave={() => setFocusedDate(undefined)}>
+              <defs><linearGradient id={fill} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+                <stop offset="0%" stopColor="#9ba5ff" stopOpacity=".27" />
+                <stop offset="100%" stopColor="#9ba5ff" stopOpacity=".015" />
+              </linearGradient></defs>
+              {[inset, height / 2, height - inset].map((y) =>
+                <line key={y} x1="0" x2={width} y1={y} y2={y} className="chart-gridline" />)}
+              {area && <path d={area} fill={"url(#" + fill + ")"} />}
+              <path d={path} className="chart-stroke" vectorEffect="non-scaling-stroke" />
+              <line x1={active.x} x2={active.x} y1={inset} y2={height - inset} className="chart-crosshair" />
+              <circle cx={active.x} cy={active.y} r="4.5" className="chart-point" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </div>
+          <div className="chart-dates" aria-hidden="true">
+            <span>{shortDate.format(first)}</span>{first !== last && <span>{shortDate.format(last)}</span>}
+          </div>
+          <div className="trend-readout" id={axis} aria-live="polite">
+            <span>{formatSnapshotDate(active.item.date)}</span><strong>{formatAmount(netAmount(active.item))}</strong>
+            <span className="chart-keyboard">Arrow keys to explore</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function BalanceChart({ snapshot, privateView }: { snapshot?: Snapshot; privateView: boolean }) {
+  const [active, setActive] = useState<"assets" | "liabilities">("assets");
+  if (privateView) return <ChartEmpty privateView>Chart hidden by financial privacy</ChartEmpty>;
+  if (!snapshot) return <ChartEmpty>Record a snapshot to see this breakdown</ChartEmpty>;
+
+  const assets = BigInt(snapshot.assetsMinor);
+  const liabilities = BigInt(snapshot.liabilitiesMinor);
+  const combined = Number(assets + liabilities);
+  const assetsRatio = combined === 0 ? 0 : Number(assets) / combined * 100;
+  const liabilitiesRatio = combined === 0 ? 0 : 100 - assetsRatio;
+  const totals = [{ id: "assets", label: "Assets", value: assets }, { id: "liabilities", label: "Liabilities", value: liabilities }] as const;
+  return (
+    <div className="balance-chart">
+      <div className="balance-ring">
+        <svg viewBox="0 0 112 112" aria-hidden="true">
+          <circle cx="56" cy="56" r="46" className="ring-track" />
+          {assetsRatio > 0 && <circle cx="56" cy="56" r="46" pathLength="100"
+            transform="rotate(-90 56 56)" strokeDasharray={assetsRatio + " 100"}
+            className={"ring-assets" + (active === "assets" ? " active" : "")}
+            onPointerEnter={() => setActive("assets")} />}
+          {liabilitiesRatio > 0 && <circle cx="56" cy="56" r="46" pathLength="100"
+            transform="rotate(-90 56 56)" strokeDasharray={liabilitiesRatio + " 100"}
+            strokeDashoffset={-assetsRatio}
+            className={"ring-liabilities" + (active === "liabilities" ? " active" : "")}
+            onPointerEnter={() => setActive("liabilities")} />}
+        </svg>
+        <PieChart size={22} className="ring-icon" aria-hidden="true" />
+      </div>
+      <div className="balance-legend" role="group" aria-label="Balance chart categories">
+        {totals.map(({ id, label, value }) =>
+          <button key={id} className={"balance-key key-" + id} aria-pressed={active === id}
+            onClick={() => setActive(id)}>
+            <span><i aria-hidden="true" />{label}</span><strong>{formatAmount(value)}</strong>
+          </button>,
+        )}
+      </div>
+      <p className="balance-date">As of {formatSnapshotDate(snapshot.date)}</p>
+    </div>
+  );
+}

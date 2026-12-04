@@ -1,6 +1,6 @@
 # MyFinance
 
-MyFinance is a local Windows desktop application for personal financial planning. Phase 1 provides the dark desktop shell, local SQLite foundation, saved model preferences, and encrypted backup and restore.
+MyFinance is a local Windows desktop application for personal financial planning. Phase 2 adds the Overview dashboard, interactive Net Worth charts, and SQLite-persisted widget layouts to the desktop foundation.
 
 ## Install and launch
 
@@ -9,6 +9,7 @@ Run the x64 setup executable under `src-tauri/target/release/bundle/nsis`. Setup
 ## Workspace and settings
 
 - Use the sidebar or **Ctrl+K** to navigate. Finances, Investments, and Planning each have internal tabs. The **Net Worth** widget opens its detail view. The toolbar bell opens Notifications.
+- Use **Record snapshot** to enter your dated USD asset and liability totals. The history chart supports time filters and keyboard exploration. **Customize** lets you move, resize, hide, or restore dashboard widgets and save the layout.
 - The compact sidebar preference, financial privacy switch, and model preference persist across launches.
 - **Settings → AI & models** starts with **GPT-6 Luna**. Choose another preferred model or refresh the list from your connected ChatGPT account.
 - **Settings → Backup & restore** creates or opens a passphrase-protected `.mfbackup` archive. Restore validates the archive and saves an encrypted recovery copy before replacing current workspace data. Keep your passphrase with your recovery records.

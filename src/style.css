@@ -116,26 +116,6 @@ h2 { font-size: 16px; line-height: 1.3; font-weight: 630; letter-spacing: -.018e
   background: var(--surface); box-shadow: 0 5px 16px #00000018;
 }
 .surface p { margin-top: 5px; }
-.tile-icon.large { width: 46px; height: 46px; border-radius: 11px; }
-.overview-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 15px; max-width: 1090px; }
-.primary-surface {
-  display: flex; flex-direction: column; gap: 14px;
-  background: linear-gradient(150deg, #20263a 0%, var(--surface) 78%);
-  border-color: #363c55;
-}
-.net-worth-widget { align-items: flex-start; gap: 9px; min-height: 194px; text-align: left; }
-.net-worth-widget:hover { border-color: #56628d; }
-.net-worth-label { display: flex; gap: 11px; align-items: center; font-size: 16px; font-weight: 630; }
-.net-worth-value { font-size: 35px; line-height: 1; letter-spacing: -.04em; }
-.muted { color: var(--muted); }
-.net-worth-link { display: flex; gap: 8px; align-items: center; margin-top: auto; color: var(--accent); font-weight: 575; }
-.overview-totals { display: grid; align-items: center; }
-.overview-totals dl { display: grid; gap: 13px; }
-.overview-totals dl div { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.overview-totals dl div + div { padding-top: 13px; border-top: 1px solid var(--border); }
-.overview-totals dt { color: var(--muted); }
-.overview-totals dd { font-size: 21px; }
-.back-link { margin-bottom: 16px; }
 .assistant-card { display: flex; flex-direction: column; align-items: start; gap: 10px; }
 .assistant-detail { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); }
 .assistant-detail dd { color: #dbe0f5; font-weight: 600; }
@@ -217,7 +197,6 @@ input[type="password"], select { padding: 7px 8px; background: #0e111a; color: #
   .desktop:not(.compact) { grid-template-columns: 192px minmax(0, 1fr); }
   .topbar { padding-inline: 13px; }
   .command-launch span, .command-launch kbd { display: none; }
-  .overview-grid { grid-template-columns: minmax(0, 1fr); }
   .surface { padding: 15px; }
 }
 @media (prefers-reduced-motion: no-preference) {
