@@ -51,3 +51,11 @@ The Windows development environment, standalone Tauri prototype, local SQLite fi
 - The Windows synthetic rehearsal showed a $1,034.51 portfolio, $89,034.51 net worth, a $975.00 converted vacation budget, a $9,000.00 emergency reserve, and $1,406.71 in unallocated regular pay. It opened the holdings, return and retirement views, computed the side-by-side budget scenario and $420.00 federal tax estimate, and checked the calendar and unread reminder count.
 - A separately identified Windows verification package installed and opened successfully. Editing the synthetic goal from $500.00 to $525.00 persisted in SQLite. The installed build recorded four reminders accepted by the Windows notification plugin. System toast appearance and credentialed live Massive retrieval remain unverified.
 - The chart labels preserve precision when compact labels would repeat, and the allocation legend uses dark theme styling. The standard Windows installer was rebuilt.
+
+## Phase 6 Assistant
+
+- MyFinance 0.7.0 adds guided setup, streaming chat, and public research. GPT-6 Luna remains the initial model, and model selection is available under AI & models. The page and drawer share the conversation for the app session.
+- Category controls restrict which saved data may be shared. The assistant displays the exact local context or change preview before approval. Applying a batch updates local records and stores its audit entry atomically. Undo preserves newer edits by checking the workspace state first.
+- The frontend production build and release Clippy with warnings denied passed. All 48 automated Rust tests passed. Synthetic coverage includes separate read and write approvals, persistence across schema migration, salary and paycheck updates, vacation savings, investment watchlists, Overview reordering, stale reviews, and undo.
+- The isolated Windows rehearsal opened the Assistant with Luna, changed the synthetic preference to Sol, checked that the drawer used Sol, and displayed the category permission controls. Live Phase 6 ChatGPT calls and public web research remain unverified. No personal financial records were used.
+- The standard 0.7.0 x64 NSIS installer was built and its product version was verified. The Windows UI checks used the isolated synthetic build.

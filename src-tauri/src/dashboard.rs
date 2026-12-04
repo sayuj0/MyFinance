@@ -27,7 +27,7 @@ const DEFAULTS: &[(&str, Size)] = &[
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-enum Size {
+pub(crate) enum Size {
     Small,
     Medium,
     Wide,
@@ -67,8 +67,8 @@ pub struct OverviewData {
     layout: Vec<LayoutItem>,
     defaults: Vec<LayoutItem>,
     snapshots: Vec<Snapshot>,
-    finances: finance::CoreSummary,
-    market: wealth::MarketSummary,
+    pub(crate) finances: finance::CoreSummary,
+    pub(crate) market: wealth::MarketSummary,
     planning: planning::PlanningSummary,
 }
 
@@ -82,25 +82,9 @@ pub fn load_with_market(workspace: &Workspace, prices: Prices) -> Result<Overvie
     load_at(&db, Local::now().date_naive(), prices)
 }
 
-fn load_at(db: &Connection, today: NaiveDate, prices: Prices) -> Result<OverviewData, String> {
+pub(crate) fn load_at(db: &Connection, today: NaiveDate, prices: Prices) -> Result<OverviewData, String> {
+    let layout = layout(db)?;
     let defaults = default_layout();
-    let saved: Option<String> = db
-        .query_row(
-            "SELECT layout FROM dashboard_layout WHERE id = 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|_| storage_error())?;
-    let layout = match saved {
-        Some(json) => {
-            let decoded: Vec<LayoutItem> = serde_json::from_str(&json)
-                .map_err(|_| "The saved dashboard layout could not be read.")?;
-            validate_layout(&decoded)?;
-            decoded
-        }
-        None => defaults.clone(),
-    };
     let (market, balances) = wealth::overview(db, prices, today)?;
     Ok(OverviewData {
         layout,
@@ -110,6 +94,26 @@ fn load_at(db: &Connection, today: NaiveDate, prices: Prices) -> Result<Overview
         market,
         planning: planning::summary(db, today)?,
     })
+}
+
+pub(crate) fn layout(db: &Connection) -> Result<Vec<LayoutItem>, String> {
+    let saved: Option<String> = db
+        .query_row(
+            "SELECT layout FROM dashboard_layout WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| storage_error())?;
+    match saved {
+        Some(json) => {
+            let decoded: Vec<LayoutItem> = serde_json::from_str(&json)
+                .map_err(|_| "The saved dashboard layout could not be read.")?;
+            validate_layout(&decoded)?;
+            Ok(decoded)
+        }
+        None => Ok(default_layout()),
+    }
 }
 
 fn default_layout() -> Vec<LayoutItem> {
@@ -135,17 +139,47 @@ pub fn save_layout(
     workspace: &Workspace,
     layout: Vec<LayoutItem>,
 ) -> Result<Vec<LayoutItem>, String> {
-    validate_layout(&layout)?;
-    let json = serde_json::to_string(&layout).map_err(|_| storage_error())?;
     let db = workspace.connection.lock().map_err(|_| storage_error())?;
+    apply_layout(&db, &layout)?;
+    Ok(layout)
+}
+
+fn apply_layout(db: &Connection, layout: &[LayoutItem]) -> Result<(), String> {
+    validate_layout(layout)?;
+    let json = serde_json::to_string(layout).map_err(|_| storage_error())?;
     db.execute(
         "INSERT INTO dashboard_layout VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout",
         [json],
     ).map_err(|_| storage_error())?;
-    Ok(layout)
+    Ok(())
 }
 
-fn snapshots(db: &Connection) -> Result<Vec<Snapshot>, String> {
+pub(crate) fn update_widget(
+    db: &Connection, id: &str, position: Option<usize>, hidden: Option<bool>, size: Option<Size>,
+    reset: bool,
+) -> Result<(), String> {
+    if reset {
+        db.execute("DELETE FROM dashboard_layout WHERE id = 1", []).map_err(|_| storage_error())?;
+        return Ok(());
+    }
+    let mut layout = layout(db)?;
+    let index = layout.iter().position(|item| item.id == id).ok_or("Choose an Overview widget.")?;
+    let mut item = layout.remove(index);
+    if let Some(value) = hidden {
+        item.hidden = value;
+    }
+    if let Some(value) = size {
+        item.size = value;
+    }
+    let position = position.unwrap_or(index);
+    if position > layout.len() {
+        return Err("Choose a valid widget position.".into());
+    }
+    layout.insert(position, item);
+    apply_layout(db, &layout)
+}
+
+pub(crate) fn snapshots(db: &Connection) -> Result<Vec<Snapshot>, String> {
     let mut query = db.prepare(
         "SELECT s.captured_on, s.assets_minor, s.liabilities_minor, r.captured_on IS NOT NULL, coalesce(r.estimated, 0)
         FROM net_worth_snapshots s LEFT JOIN net_worth_recorded_sources r ON s.captured_on = r.captured_on ORDER BY s.captured_on",
@@ -166,17 +200,22 @@ fn snapshots(db: &Connection) -> Result<Vec<Snapshot>, String> {
 }
 
 pub fn save_snapshot(workspace: &Workspace, input: SnapshotInput) -> Result<Vec<Snapshot>, String> {
+    let db = workspace.connection.lock().map_err(|_| storage_error())?;
+    apply_snapshot(&db, input, Local::now().date_naive())?;
+    snapshots(&db)
+}
+
+pub(crate) fn apply_snapshot(db: &Connection, input: SnapshotInput, today: NaiveDate) -> Result<(), String> {
     let date = NaiveDate::parse_from_str(&input.date, "%Y-%m-%d")
         .map_err(|_| "Enter a valid snapshot date.")?;
     if date.format("%Y-%m-%d").to_string() != input.date
         || input.date.len() != 10
-        || date > Local::now().date_naive()
+        || date > today
     {
         return Err("Enter a valid date on or before today.".into());
     }
     let assets = amount(&input.assets_minor)?;
     let liabilities = amount(&input.liabilities_minor)?;
-    let db = workspace.connection.lock().map_err(|_| storage_error())?;
     let sql = if input.edit {
         "UPDATE net_worth_snapshots SET assets_minor = ?2, liabilities_minor = ?3 WHERE captured_on = ?1
          AND NOT EXISTS (SELECT 1 FROM net_worth_recorded_sources WHERE captured_on = ?1)"
@@ -194,7 +233,7 @@ pub fn save_snapshot(workspace: &Workspace, input: SnapshotInput) -> Result<Vec<
         }
         .into());
     }
-    snapshots(&db)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -211,15 +250,22 @@ pub fn record_balances_with_market(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| storage_error())?;
-    let mut overview = load_at(&tx, day, prices)?;
-    let balance = overview
-        .finances
+    record(&tx, day, prices.clone())?;
+    let overview = load_at(&tx, day, prices)?;
+    tx.commit().map_err(|_| storage_error())?;
+    Ok(overview)
+}
+
+pub(crate) fn record(db: &Connection, day: NaiveDate, prices: Prices) -> Result<(), String> {
+    let (_, balances) = wealth::overview(db, prices, day)?;
+    let summary = finance::summary(db, day, &balances)?;
+    let balance = summary
         .balance
         .as_ref()
         .ok_or("Record an account valuation or loan balance first.")?;
     let assets = amount(&balance.assets_minor)?;
     let liabilities = amount(&balance.liabilities_minor)?;
-    let changed = tx
+    let changed = db
         .execute(
             "INSERT INTO net_worth_snapshots VALUES (?1, ?2, ?3) ON CONFLICT(captured_on) DO UPDATE
          SET assets_minor = excluded.assets_minor, liabilities_minor = excluded.liabilities_minor
@@ -232,13 +278,11 @@ pub fn record_balances_with_market(
             "A manual snapshot already exists for today. Its amounts were preserved.".into(),
         );
     }
-    tx.execute(
+    db.execute(
         "INSERT INTO net_worth_recorded_sources VALUES (?1, ?2) ON CONFLICT(captured_on) DO UPDATE SET estimated = excluded.estimated",
         params![balance.date, balance.estimated],
     ).map_err(|_| storage_error())?;
-    overview.snapshots = snapshots(&tx)?;
-    tx.commit().map_err(|_| storage_error())?;
-    Ok(overview)
+    Ok(())
 }
 
 fn amount(input: &str) -> Result<i64, String> {

@@ -12,6 +12,7 @@ import {
   utilityNavigation,
 } from "./navigation";
 import type { Route, TabId, TabRoute, View } from "./navigation";
+import { AssistantPanel, useAssistant } from "./assistant";
 import { FinanceWorkspace } from "./finance";
 import { WealthWorkspace } from "./wealth";
 import { PlanningWorkspace } from "./planning";
@@ -21,7 +22,7 @@ import { formatSnapshotDate } from "./overview-data";
 import { Overview } from "./overview";
 import { Settings } from "./settings";
 import type { SettingsTab } from "./settings";
-import { DEFAULT_MODEL, displayError, modelName } from "./workspace";
+import { DEFAULT_MODEL, displayError } from "./workspace";
 import type { Connection, PreferenceChange, WorkspaceStatus } from "./workspace";
 import "./style.css";
 
@@ -35,6 +36,8 @@ function App() {
   const [status, setStatus] = useState<WorkspaceStatus>();
   const [connection, setConnection] = useState<Connection>({ planEnabled: false, signedIn: false });
   const [assistant, setAssistant] = useState(false);
+  const [workspaceRevision, setWorkspaceRevision] = useState(0);
+  const conversation = useAssistant(workspaceChanged);
   const [palette, setPalette] = useState(false);
   const [error, setError] = useState<string>();
   const saving = useRef(false);
@@ -56,7 +59,14 @@ function App() {
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
 
+  function workspaceChanged() {
+    setWorkspaceRevision((value) => value + 1);
+    window.dispatchEvent(new Event("planning-updated"));
+    void invoke<WorkspaceStatus>("workspace_status").then(setStatus, (failure) => setError(displayError(failure)));
+  }
+
   function navigate(next: Route, options?: NavigationOptions) {
+    if (next === "assistant") setAssistant(false);
     setRoute(next);
     setView(options?.view);
     if (options?.settings) setTab(options.settings);
@@ -84,7 +94,9 @@ function App() {
   const preferences = status?.preferences;
   const compact = preferences?.compactNavigation ?? false;
   const privacy = preferences?.privacyMode ?? false;
-  const model = modelName(preferences?.preferredModel ?? DEFAULT_MODEL);
+  const model = preferences?.preferredModel ?? DEFAULT_MODEL;
+  const assistantPanel = <AssistantPanel session={conversation} model={model} connection={connection} privacy={privacy}
+    onSettings={() => navigate("settings", { settings: "ai" })} />;
 
   return (
     <div className={"desktop" + (compact ? " compact" : "")}>
@@ -119,10 +131,10 @@ function App() {
               onClick={() => void update({ kind: "privacyMode", value: !privacy })}>
               {privacy ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
-            <button className="icon-button" aria-label="Toggle assistant drawer" title="Assistant drawer"
+            {route !== "assistant" && <button className="icon-button" aria-label="Toggle assistant drawer" title="Assistant drawer"
               aria-pressed={assistant} onClick={() => setAssistant((open) => !open)}>
               <Bot size={18} />
-            </button>
+            </button>}
             <NotificationCenter enabled={!!status} openCalendar={() => navigate("planning", { view: "calendar" })} />
           </div>
         </header>
@@ -135,19 +147,19 @@ function App() {
             </header>
             {error && <p className="feedback dangerous" role="alert">{error}</p>}
             {!status && !error && <p className="work-status" role="status">Opening workspace…</p>}
-            {route === "overview" && status && <Overview detail={netWorthDetail} privateView={privacy}
+            {route === "overview" && status && <Overview key={workspaceRevision} detail={netWorthDetail} privateView={privacy}
               navigate={({ page, view, settings }) => navigate(page, { view, settings })} />}
             {hasTabs(route) && activeTab && (
-              <PageTabs route={route} label={selected.label} active={activeTab.id}
+              <PageTabs key={workspaceRevision} route={route} label={selected.label} active={activeTab.id}
                 select={(id) => navigate(route, { view: id })} privateView={privacy}
                 openAccounts={() => navigate("finances", { view: "accounts" })} />
             )}
             {route === "settings" && status &&
-              <Settings tab={tab} onTab={setTab} workspace={status} update={update} onRestore={setStatus}
+              <Settings tab={tab} onTab={setTab} workspace={status} update={update} onRestore={(restored) => { setStatus(restored); conversation.reset(); workspaceChanged(); }}
                 connection={connection} onConnection={setConnection} />}
-            {route === "assistant" && <AssistantCard model={model} connected={connection.planEnabled} navigate={navigate} />}
-            {route === "debt" && status && <FinanceWorkspace view="debt" privateView={privacy} />}
-            {(route === "goals" || route === "vacations") && status && <PlanningWorkspace key={route} view={route} privateView={privacy} />}
+            {route === "assistant" && assistantPanel}
+            {route === "debt" && status && <FinanceWorkspace key={workspaceRevision} view="debt" privateView={privacy} />}
+            {(route === "goals" || route === "vacations") && status && <PlanningWorkspace key={route + workspaceRevision} view={route} privateView={privacy} />}
           </main>
 
           {assistant && (
@@ -156,7 +168,7 @@ function App() {
                 <h2 id="drawer-title"><Bot size={19} /> Assistant</h2>
                 <button className="icon-button" aria-label="Close assistant" onClick={() => setAssistant(false)}><X size={18} /></button>
               </div>
-              <AssistantCard model={model} connected={connection.planEnabled} navigate={navigate} />
+              {assistantPanel}
             </aside>
           )}
         </div>
@@ -308,19 +320,6 @@ function NotificationCenter({ enabled, openCalendar }: { enabled: boolean; openC
         <button className="surface-link" onClick={() => { setOpen(false); openCalendar(); }}>Open Financial Calendar <ArrowRight size={15} /></button>
       </section>}
     </div>
-  );
-}
-
-function AssistantCard({ model, connected, navigate }: { model: string; connected: boolean; navigate: Navigate }) {
-  return (
-    <section className="surface assistant-card">
-      <span className="tile-icon"><Bot size={19} /></span>
-      <div><h2>ChatGPT</h2><p>{connected ? "Plan usage authorized" : "ChatGPT connection is optional."}</p></div>
-      <dl className="assistant-detail"><dt>Default model</dt><dd>{model}</dd></dl>
-      <button className="surface-link" onClick={() => navigate("settings", { settings: "ai" })}>
-        AI & model settings <ArrowRight size={16} />
-      </button>
-    </section>
   );
 }
 

@@ -250,7 +250,7 @@ pub fn overview(
     ))
 }
 
-fn load_at(db: &Connection, prices: Prices, day: NaiveDate) -> Result<InvestmentData, String> {
+pub(crate) fn load_at(db: &Connection, prices: Prices, day: NaiveDate) -> Result<InvestmentData, String> {
     let data = Data::read(db, prices)?;
     let marks = Marks::new(&data.prices, &data.entries);
     let balances = data.balances(&marks, day);
@@ -560,6 +560,13 @@ pub fn change(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    apply(&tx, change, today)?;
+    let result = load_at(&tx, prices, today)?;
+    tx.commit().map_err(storage)?;
+    Ok(result)
+}
+
+pub(crate) fn apply(db: &Connection, change: Change, today: NaiveDate) -> Result<(), String> {
     match change {
         Change::SaveEntry { id, mut data } => {
             if data.date.0 > today {
@@ -567,33 +574,33 @@ pub fn change(
             }
             data.activity.normalize()?;
             if !data.activity.is_split() {
-                ensure_account(&tx, data.account_id.as_deref().unwrap_or(""), false)?;
+                ensure_account(db, data.account_id.as_deref().unwrap_or(""), false)?;
             }
             let details = encode(&data.activity)?;
             if let Some(id) = id {
-                affected(tx.execute("UPDATE investment_entries SET account_id=?2, occurred_on=?3, details=?4 WHERE id=?1",
+                affected(db.execute("UPDATE investment_entries SET account_id=?2, occurred_on=?3, details=?4 WHERE id=?1",
                     params![id, data.account_id, data.date.0.to_string(), details]))?;
             } else {
-                tx.execute("INSERT INTO investment_entries(id, account_id, occurred_on, details) VALUES (?1,?2,?3,?4)",
+                db.execute("INSERT INTO investment_entries(id, account_id, occurred_on, details) VALUES (?1,?2,?3,?4)",
                     params![Uuid::new_v4().to_string(), data.account_id, data.date.0.to_string(), details]).map_err(storage)?;
             }
         }
         Change::RemoveEntry { id } => {
-            affected(tx.execute("DELETE FROM investment_entries WHERE id=?1", [id]))?
+            affected(db.execute("DELETE FROM investment_entries WHERE id=?1", [id]))?
         }
         Change::SetLedgerValuation {
             account_id,
             enabled,
         } => {
-            ensure_account(&tx, &account_id, false)?;
+            ensure_account(db, &account_id, false)?;
             if enabled {
-                tx.execute(
+                db.execute(
                     "INSERT OR IGNORE INTO investment_account_modes VALUES (?1)",
                     [account_id],
                 )
                 .map_err(storage)?;
             } else {
-                tx.execute(
+                db.execute(
                     "DELETE FROM investment_account_modes WHERE account_id=?1",
                     [account_id],
                 )
@@ -608,28 +615,28 @@ pub fn change(
             if date.0 > today {
                 return Err("Use a date on or before today for a recorded price.".into());
             }
-            tx.execute("INSERT INTO investment_manual_prices VALUES (?1,?2,?3) ON CONFLICT(symbol,session_date) DO UPDATE SET dollar_micros=excluded.dollar_micros",
+            db.execute("INSERT INTO investment_manual_prices VALUES (?1,?2,?3) ON CONFLICT(symbol,session_date) DO UPDATE SET dollar_micros=excluded.dollar_micros",
                 params![ticker(&symbol)?, date.0.to_string(), price.0]).map_err(storage)?;
         }
-        Change::RemovePrice { symbol, date } => affected(tx.execute(
+        Change::RemovePrice { symbol, date } => affected(db.execute(
             "DELETE FROM investment_manual_prices WHERE symbol=?1 AND session_date=?2",
             params![ticker(&symbol)?, date.0.to_string()],
         ))?,
         Change::Track { symbol, enabled } => {
             let symbol = ticker(&symbol)?;
             if enabled {
-                tx.execute(
+                db.execute(
                     "INSERT OR IGNORE INTO investment_watchlist VALUES (?1)",
                     [symbol],
                 )
                 .map_err(storage)?;
             } else {
-                tx.execute("DELETE FROM investment_watchlist WHERE symbol=?1", [symbol])
+                db.execute("DELETE FROM investment_watchlist WHERE symbol=?1", [symbol])
                     .map_err(storage)?;
             }
         }
         Change::SetBenchmark { symbol } => {
-            tx.execute(
+            db.execute(
                 "UPDATE investment_preferences SET benchmark=?1 WHERE id=1",
                 [ticker(&symbol)?],
             )
@@ -637,27 +644,25 @@ pub fn change(
         }
         Change::SaveExposure { symbol, data } => {
             data.validate()?;
-            tx.execute("INSERT INTO investment_exposure VALUES (?1,?2) ON CONFLICT(symbol) DO UPDATE SET details=excluded.details",
+            db.execute("INSERT INTO investment_exposure VALUES (?1,?2) ON CONFLICT(symbol) DO UPDATE SET details=excluded.details",
                 params![ticker(&symbol)?, encode(&data)?]).map_err(storage)?;
         }
-        Change::RemoveExposure { symbol } => affected(tx.execute(
+        Change::RemoveExposure { symbol } => affected(db.execute(
             "DELETE FROM investment_exposure WHERE symbol=?1",
             [ticker(&symbol)?],
         ))?,
         Change::SavePlan { account_id, plan } => {
-            ensure_account(&tx, &account_id, true)?;
+            ensure_account(db, &account_id, true)?;
             plan.validate()?;
-            tx.execute("INSERT INTO retirement_plans VALUES (?1,?2) ON CONFLICT(account_id) DO UPDATE SET details=excluded.details",
+            db.execute("INSERT INTO retirement_plans VALUES (?1,?2) ON CONFLICT(account_id) DO UPDATE SET details=excluded.details",
                 params![account_id, encode(&plan)?]).map_err(storage)?;
         }
-        Change::RemovePlan { account_id } => affected(tx.execute(
+        Change::RemovePlan { account_id } => affected(db.execute(
             "DELETE FROM retirement_plans WHERE account_id=?1",
             [account_id],
         ))?,
     }
-    let result = load_at(&tx, prices, today)?;
-    tx.commit().map_err(storage)?;
-    Ok(result)
+    Ok(())
 }
 
 fn ensure_account(db: &Connection, id: &str, pension: bool) -> Result<(), String> {

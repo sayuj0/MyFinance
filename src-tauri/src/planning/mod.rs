@@ -378,7 +378,7 @@ pub fn load(workspace: &Workspace) -> Result<PlanningData, String> {
     load_at(&db, Local::now().date_naive())
 }
 
-fn load_at(db: &Connection, day: NaiveDate) -> Result<PlanningData, String> {
+pub(crate) fn load_at(db: &Connection, day: NaiveDate) -> Result<PlanningData, String> {
     let plans = PlanningRecords::read(db)?;
     let finances = finance::load_at(db, day)?;
     let active = timeline::active_pay(&finances);
@@ -632,11 +632,18 @@ pub fn change(workspace: &Workspace, command: Change) -> Result<PlanningData, St
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
     let day = Local::now().date_naive();
+    apply(&tx, command, day)?;
+    let result = load_at(&tx, day)?;
+    tx.commit().map_err(storage)?;
+    Ok(result)
+}
+
+pub(crate) fn apply(db: &Connection, command: Change, day: NaiveDate) -> Result<(), String> {
     match command {
         Change::Goal { id, data } => {
             data.validate()?;
             if let Some(account_id) = &data.account_id {
-                let has_account = tx
+                let has_account = db
                     .query_row(
                         "SELECT 1 FROM accounts WHERE id=?1 AND currency='USD'",
                         [account_id],
@@ -649,51 +656,49 @@ pub fn change(workspace: &Workspace, command: Change) -> Result<PlanningData, St
                     return Err("Choose an existing USD account or leave the goal unlinked.".into());
                 }
             }
-            save(&tx, RecordKind::Goal, id, &data)?;
+            save(db, RecordKind::Goal, id, &data)?;
         }
         Change::Trip { id, data } => {
             data.validate(day)?;
-            save(&tx, RecordKind::Trip, id, &data)?;
+            save(db, RecordKind::Trip, id, &data)?;
         }
         Change::Allocation { id, data } => {
             data.validate()?;
-            save(&tx, RecordKind::Allocation, id, &data)?;
+            save(db, RecordKind::Allocation, id, &data)?;
         }
         Change::Purchase { id, data } => {
             data.estimate()?;
-            save(&tx, RecordKind::Purchase, id, &data)?;
+            save(db, RecordKind::Purchase, id, &data)?;
         }
         Change::Scenario { id, data } => {
             data.validate()?;
-            save(&tx, RecordKind::Scenario, id, &data)?;
+            save(db, RecordKind::Scenario, id, &data)?;
         }
         Change::Tax { id, data } => {
             data.estimate()?;
-            save(&tx, RecordKind::Tax, id, &data)?;
+            save(db, RecordKind::Tax, id, &data)?;
         }
         Change::Milestone { id, data } => {
             data.validate()?;
-            save(&tx, RecordKind::Milestone, id, &data)?;
+            save(db, RecordKind::Milestone, id, &data)?;
         }
         Change::MarketAlert { id, mut data } => {
             data.normalize()?;
-            save(&tx, RecordKind::MarketAlert, id, &data)?;
+            save(db, RecordKind::MarketAlert, id, &data)?;
         }
-        Change::Remove { id, record } => affected(tx.execute(
+        Change::Remove { id, record } => affected(db.execute(
             "DELETE FROM planning_records WHERE id=?1 AND kind=?2",
             params![id, record.db()],
         ))?,
         Change::SetDesktopAlerts { enabled } => {
-            tx.execute(
+            db.execute(
                 "UPDATE planning_preferences SET desktop_alerts=?1 WHERE id=1",
                 [enabled],
             )
             .map_err(storage)?;
         }
     }
-    let result = load_at(&tx, day)?;
-    tx.commit().map_err(storage)?;
-    Ok(result)
+    Ok(())
 }
 
 pub fn calendar(workspace: &Workspace, month: Date) -> Result<Vec<Event>, String> {
@@ -718,10 +723,15 @@ pub fn scenario(
     scenario: &Scenario,
 ) -> Result<ScenarioEstimate, String> {
     let db = workspace.connection.lock().map_err(|_| error())?;
-    let day = Local::now().date_naive();
-    let records = PlanningRecords::read(&db)?;
-    let finance = finance::load_at(&db, day)?;
-    scenarios::estimate(&db, prices, scenario, day, &finance, &records)
+    scenario_at(&db, prices, scenario, Local::now().date_naive())
+}
+
+pub(crate) fn scenario_at(
+    db: &Connection, prices: &Prices, scenario: &Scenario, day: NaiveDate,
+) -> Result<ScenarioEstimate, String> {
+    let records = PlanningRecords::read(db)?;
+    let finance = finance::load_at(db, day)?;
+    scenarios::estimate(db, prices, scenario, day, &finance, &records)
 }
 
 #[derive(Debug, Serialize)]
@@ -781,27 +791,30 @@ pub struct Inbox {
 
 pub fn inbox(workspace: &Workspace, prices: &Prices) -> Result<Inbox, String> {
     let db = workspace.connection.lock().map_err(|_| error())?;
-    let now = Local::now().date_naive();
+    inbox_at(&db, prices, Local::now().date_naive())
+}
+
+pub(crate) fn inbox_at(db: &Connection, prices: &Prices, now: NaiveDate) -> Result<Inbox, String> {
     let cutoff = (now - Days::new(45)).to_string();
     let (seen, delivered) = (
         ids_after(
-            &db,
+            db,
             "SELECT id FROM planning_seen WHERE seen_on>=?1",
             &cutoff,
         )?,
         ids_after(
-            &db,
+            db,
             "SELECT id FROM planning_delivered WHERE delivered_on>=?1",
             &cutoff,
         )?,
     );
-    let records = PlanningRecords::read(&db)?;
-    let finance = finance::load_at(&db, now)?;
+    let records = PlanningRecords::read(db)?;
+    let finance = finance::load_at(db, now)?;
     let events: Vec<_> = timeline::alerts(&records, &finance, prices, now)
         .into_iter()
         .filter(|event| !seen.contains(&event.id))
         .collect();
-    let desktop_alerts = desktop_enabled(&db)?;
+    let desktop_alerts = desktop_enabled(db)?;
     let pending = if desktop_alerts {
         events
             .iter()
@@ -820,6 +833,13 @@ pub fn inbox(workspace: &Workspace, prices: &Prices) -> Result<Inbox, String> {
 }
 
 pub fn acknowledge(workspace: &Workspace, ids: Vec<String>, delivered: bool) -> Result<(), String> {
+    let mut db = workspace.connection.lock().map_err(|_| error())?;
+    let tx = db.transaction().map_err(storage)?;
+    apply_acknowledgement(&tx, ids, delivered, Local::now().date_naive())?;
+    tx.commit().map_err(storage)
+}
+
+pub(crate) fn apply_acknowledgement(db: &Connection, ids: Vec<String>, delivered: bool, day: NaiveDate) -> Result<(), String> {
     if ids.len() > 1000
         || ids
             .iter()
@@ -827,9 +847,6 @@ pub fn acknowledge(workspace: &Workspace, ids: Vec<String>, delivered: bool) -> 
     {
         return Err("Invalid alert selection.".into());
     }
-    let mut db = workspace.connection.lock().map_err(|_| error())?;
-    let tx = db.transaction().map_err(storage)?;
-    let day = Local::now().date_naive();
     let day_text = day.to_string();
     let cutoff = (day - Days::new(45)).to_string();
     let (prune, save) = if delivered {
@@ -843,11 +860,11 @@ pub fn acknowledge(workspace: &Workspace, ids: Vec<String>, delivered: bool) -> 
             "INSERT OR REPLACE INTO planning_seen VALUES (?1, ?2)",
         )
     };
-    tx.execute(prune, [&cutoff]).map_err(storage)?;
+    db.execute(prune, [&cutoff]).map_err(storage)?;
     for id in ids {
-        tx.execute(save, params![id, day_text]).map_err(storage)?;
+        db.execute(save, params![id, day_text]).map_err(storage)?;
     }
-    tx.commit().map_err(storage)
+    Ok(())
 }
 
 fn ids_after(db: &Connection, sql: &str, cutoff: &str) -> Result<HashSet<String>, String> {

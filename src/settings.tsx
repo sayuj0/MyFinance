@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ArrowDownToLine, Bot, Database, KeyRound, LockKeyhole, RotateCcw, Settings2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { assistantScopes } from "./assistant";
 import { Diagnostics } from "./diagnostics";
 import {
   DEFAULT_MODEL, displayError, modelName, modelPresets,
@@ -64,7 +65,10 @@ export function Settings({
           <div className="setting-row"><span><strong>Database schema</strong><small>Local SQLite storage</small></span><span className="value">Version {workspace.schemaVersion}</span></div>
         </section>
       )}
-      {tab === "ai" && <AiSettings preferred={preferences.preferredModel} update={update} connection={connection} onConnection={onConnection} />}
+      {tab === "ai" && <>
+        <AiSettings preferred={preferences.preferredModel} update={update} connection={connection} onConnection={onConnection} />
+        <AssistantPermissions />
+      </>}
       {tab === "backup" && <BackupSettings onRestore={onRestore} />}
       {tab === "diagnostics" && <Diagnostics
         preferredModel={preferences.preferredModel}
@@ -147,6 +151,42 @@ function AiSettings({ preferred, update, connection, onConnection }: {
       <Result result={result} />
     </section>
   );
+}
+
+function AssistantPermissions() {
+  const [denied, setDenied] = useState<string[]>();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ActionResult>();
+
+  useEffect(() => {
+    void invoke<string[]>("assistant_scope_permissions").then(setDenied, (error) =>
+      setResult({ text: displayError(error), error: true }));
+  }, []);
+
+  async function setScope(scope: string, enabled: boolean) {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      setDenied(await invoke<string[]>("assistant_set_scope", { scope, enabled }));
+    } catch (error) {
+      setResult({ text: displayError(error), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details className="surface settings-surface assistant-permissions">
+    <summary>Assistant data permissions</summary>
+    <p>Choose which categories the Assistant may ask to share. Every share still requires your approval.</p>
+    <div className="assistant-permission-grid">
+      {Object.entries(assistantScopes).map(([scope, name]) => <label className="setting-row" key={scope}>
+        <span>{name}</span>
+        <input type="checkbox" disabled={busy || !denied} checked={!!denied && !denied.includes(scope)}
+          onChange={(event) => void setScope(scope, event.target.checked)} />
+      </label>)}
+    </div>
+    <Result result={result} />
+  </details>;
 }
 
 function BackupSettings({ onRestore }: { onRestore: (workspace: WorkspaceStatus) => void }) {

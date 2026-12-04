@@ -531,26 +531,33 @@ fn apply_at(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    apply(&tx, change, today)?;
+    let loaded = load_at(&tx, today)?;
+    tx.commit().map_err(storage)?;
+    Ok(loaded)
+}
+
+pub(crate) fn apply(db: &Connection, change: Change, today: NaiveDate) -> Result<(), String> {
     match change {
         Change::SaveIncome { id, data } => {
             data.estimate(today)?;
-            let id = save(&tx, "income_profiles", id, &data)?;
-            tx.execute("UPDATE finance_preferences SET active_income = ?1 WHERE active_income IS NULL", [&id]).map_err(storage)?;
+            let id = save(db, "income_profiles", id, &data)?;
+            db.execute("UPDATE finance_preferences SET active_income = ?1 WHERE active_income IS NULL", [&id]).map_err(storage)?;
         }
         Change::SelectIncome { id } => {
-            affected(tx.execute("UPDATE finance_preferences SET active_income = ?1 WHERE EXISTS (SELECT 1 FROM income_profiles WHERE id = ?1)", [&id]))?;
+            affected(db.execute("UPDATE finance_preferences SET active_income = ?1 WHERE EXISTS (SELECT 1 FROM income_profiles WHERE id = ?1)", [&id]))?;
         }
         Change::RemoveIncome { id } => {
-            remove(&tx, "income_profiles", &id)?;
-            tx.execute("UPDATE finance_preferences SET active_income = (SELECT id FROM income_profiles ORDER BY rowid LIMIT 1) WHERE active_income IS NULL", []).map_err(storage)?;
+            remove(db, "income_profiles", &id)?;
+            db.execute("UPDATE finance_preferences SET active_income = (SELECT id FROM income_profiles ORDER BY rowid LIMIT 1) WHERE active_income IS NULL", []).map_err(storage)?;
         }
-        Change::SaveExpense { id, data } => { data.validate()?; save(&tx, "recurring_expenses", id, &data)?; }
-        Change::RemoveExpense { id } => remove(&tx, "recurring_expenses", &id)?,
-        Change::SetDiscretionary { amount } => { tx.execute("UPDATE finance_preferences SET discretionary_minor = ?1", [amount.0]).map_err(storage)?; }
+        Change::SaveExpense { id, data } => { data.validate()?; save(db, "recurring_expenses", id, &data)?; }
+        Change::RemoveExpense { id } => remove(db, "recurring_expenses", &id)?,
+        Change::SetDiscretionary { amount } => { db.execute("UPDATE finance_preferences SET discretionary_minor = ?1", [amount.0]).map_err(storage)?; }
         Change::SaveAccount { id, name: label, category } => {
             name(&label)?;
             if let Some(id) = id {
-                let (invested, planned): (bool, bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM investment_entries WHERE account_id=?1)
+                let (invested, planned): (bool, bool) = db.query_row("SELECT EXISTS(SELECT 1 FROM investment_entries WHERE account_id=?1)
                     OR EXISTS(SELECT 1 FROM investment_account_modes WHERE account_id=?1),
                     EXISTS(SELECT 1 FROM retirement_plans WHERE account_id=?1)", [&id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(storage)?;
                 if (invested && !matches!(category, AssetCategory::Brokerage | AssetCategory::Retirement))
@@ -558,17 +565,17 @@ fn apply_at(
                     return Err("This account has investment activity or a retirement plan. Keep a compatible account type.".into());
                 }
                 let category = enum_text(category)?;
-                affected(tx.execute("UPDATE accounts SET name = ?2, category = ?3 WHERE id = ?1", params![id, label.trim(), category]))?;
+                affected(db.execute("UPDATE accounts SET name = ?2, category = ?3 WHERE id = ?1", params![id, label.trim(), category]))?;
             } else {
-                tx.execute("INSERT INTO accounts (id, name, currency, category) VALUES (?1, ?2, 'USD', ?3)",
+                db.execute("INSERT INTO accounts (id, name, currency, category) VALUES (?1, ?2, 'USD', ?3)",
                     params![Uuid::new_v4().to_string(), label.trim(), enum_text(category)?]).map_err(storage)?;
             }
         }
         Change::RemoveAccount { id } => {
-            let has_entries: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM investment_entries WHERE account_id=?1)", [&id], |row| row.get(0)).map_err(storage)?;
+            let has_entries: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM investment_entries WHERE account_id=?1)", [&id], |row| row.get(0)).map_err(storage)?;
             if has_entries { return Err("This account has recorded investment activity. Remove that activity before removing the account.".into()); }
-            tx.execute("DELETE FROM account_valuations WHERE account_id = ?1", [&id]).map_err(storage)?;
-            remove(&tx, "accounts", &id)?;
+            db.execute("DELETE FROM account_valuations WHERE account_id = ?1", [&id]).map_err(storage)?;
+            remove(db, "accounts", &id)?;
         }
         Change::SaveValuation { id, data, edit } => {
             if data.date.0 > today && data.provenance != Provenance::Projected {
@@ -582,25 +589,23 @@ fn apply_at(
                 "INSERT INTO account_valuations (account_id, currency, as_of, provenance, amount_minor)
                  SELECT id, currency, ?2, ?3, ?4 FROM accounts WHERE id = ?1 ON CONFLICT DO NOTHING"
             };
-            let changed = tx.execute(sql, params![id, date, provenance, data.amount.0]).map_err(storage)?;
+            let changed = db.execute(sql, params![id, date, provenance, data.amount.0]).map_err(storage)?;
             if changed == 0 { return Err(if edit { "The valuation no longer exists." } else { "The account is missing or this date and source already exist. Open the valuation to edit it." }.into()); }
         }
-        Change::RemoveValuation { id, date, provenance } => affected(tx.execute("DELETE FROM account_valuations WHERE account_id = ?1 AND as_of = ?2 AND provenance = ?3",
+        Change::RemoveValuation { id, date, provenance } => affected(db.execute("DELETE FROM account_valuations WHERE account_id = ?1 AND as_of = ?2 AND provenance = ?3",
             params![id, date.0.to_string(), enum_text(provenance)?]))?,
         Change::SaveLoan { id, data } => {
             data.validate(today)?;
             if let Some(account) = &data.account_id {
-                let exists = tx.query_row("SELECT 1 FROM accounts WHERE id = ?1", [account], |_| Ok(())).optional().map_err(storage)?;
+                let exists = db.query_row("SELECT 1 FROM accounts WHERE id = ?1", [account], |_| Ok(())).optional().map_err(storage)?;
                 if exists.is_none() { return Err("Choose an existing associated asset or leave it blank.".into()); }
             }
-            let id = save(&tx, "loans", id, &data)?;
-            tx.execute("UPDATE loans SET account_id = ?2 WHERE id = ?1", params![id, data.account_id]).map_err(storage)?;
+            let id = save(db, "loans", id, &data)?;
+            db.execute("UPDATE loans SET account_id = ?2 WHERE id = ?1", params![id, data.account_id]).map_err(storage)?;
         }
-        Change::RemoveLoan { id } => remove(&tx, "loans", &id)?,
+        Change::RemoveLoan { id } => remove(db, "loans", &id)?,
     }
-    let loaded = load_at(&tx, today)?;
-    tx.commit().map_err(storage)?;
-    Ok(loaded)
+    Ok(())
 }
 
 pub fn compare(

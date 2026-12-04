@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Mutex, time::Duration};
 
 pub const DEFAULT_MODEL: &str = "gpt-6-luna";
-pub const CURRENT_SCHEMA: i64 = 6;
+pub const CURRENT_SCHEMA: i64 = 7;
 const APPLICATION_ID: i64 = 0x4D59464E;
 
 const INITIAL_SCHEMA: &str = "
@@ -102,28 +102,33 @@ impl Workspace {
             .connection
             .lock()
             .map_err(|_| "Workspace storage is unavailable.")?;
-        match change {
-            PreferenceChange::PreferredModel(value) => {
-                if !crate::services::valid_slug(&value) {
-                    return Err("Choose a valid ChatGPT model.".into());
-                }
-                db.execute(
-                    "UPDATE preferences SET preferred_model = ?1 WHERE id = 1",
-                    [value],
-                )
-            }
-            PreferenceChange::CompactNavigation(value) => db.execute(
-                "UPDATE preferences SET compact_navigation = ?1 WHERE id = 1",
-                [value],
-            ),
-            PreferenceChange::PrivacyMode(value) => db.execute(
-                "UPDATE preferences SET privacy_mode = ?1 WHERE id = 1",
-                [value],
-            ),
-        }
-        .map_err(storage_error)?;
+        apply_preference(&db, change)?;
         status(&db)
     }
+}
+
+pub(crate) fn apply_preference(db: &Connection, change: PreferenceChange) -> Result<(), String> {
+    match change {
+        PreferenceChange::PreferredModel(value) => {
+            if !crate::services::valid_slug(&value) {
+                return Err("Choose a valid ChatGPT model.".into());
+            }
+            db.execute(
+                "UPDATE preferences SET preferred_model = ?1 WHERE id = 1",
+                [value],
+            )
+        }
+        PreferenceChange::CompactNavigation(value) => db.execute(
+            "UPDATE preferences SET compact_navigation = ?1 WHERE id = 1",
+            [value],
+        ),
+        PreferenceChange::PrivacyMode(value) => db.execute(
+            "UPDATE preferences SET privacy_mode = ?1 WHERE id = 1",
+            [value],
+        ),
+    }
+    .map_err(storage_error)?;
+    Ok(())
 }
 
 pub fn status(db: &Connection) -> Result<WorkspaceStatus, String> {
@@ -207,6 +212,10 @@ pub fn migrate(db: &mut Connection, target: i64) -> Result<(), String> {
         tx.execute_batch(include_str!("planning/schema.sql"))
             .map_err(storage_error)?;
         current = 6;
+    }
+    if current < 7 && target >= 7 {
+        tx.execute_batch(include_str!("assistant/schema.sql")).map_err(storage_error)?;
+        current = 7;
     }
     tx.pragma_update(None, "user_version", current)
         .map_err(storage_error)?;

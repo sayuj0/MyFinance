@@ -10,7 +10,7 @@ const VOO: &str = "https://api.massive.com/v2/aggs/ticker/VOO/prev?adjusted=fals
 const STREAM_LIMIT: usize = 1024 * 1024;
 pub const READ_TOOL: &str = "get_financial_summary";
 pub const PROPOSE_TOOL: &str = "propose_salary_update";
-const NAMESPACE: &str = "synthetic_finance";
+pub const FIXTURE_NAMESPACE: &str = "synthetic_finance";
 
 #[derive(Deserialize, Serialize)]
 pub struct Model {
@@ -91,7 +91,7 @@ pub fn tool_request(model: &str, prompt: &str, name: &str) -> Value {
     let mut body = request(model, prompt);
     body["tools"] = json!([{
         "type": "namespace",
-        "name": NAMESPACE,
+        "name": FIXTURE_NAMESPACE,
         "description": "Tools for the MyFinance synthetic fixture.",
         "tools": [{
             "type": "function",
@@ -112,6 +112,12 @@ pub fn tool_request(model: &str, prompt: &str, name: &str) -> Value {
 }
 
 pub async fn response(client: &Client, access: &str, body: &Value) -> Result<Vec<Value>, String> {
+    response_stream(client, access, body, |_| {}).await
+}
+
+pub async fn response_stream(
+    client: &Client, access: &str, body: &Value, mut on_delta: impl FnMut(&str) + Send,
+) -> Result<Vec<Value>, String> {
     let model = body["model"].as_str().unwrap_or_default();
     if !valid_slug(model) {
         return Err("Select a discovered ChatGPT model first.".into());
@@ -130,9 +136,9 @@ pub async fn response(client: &Client, access: &str, body: &Value) -> Result<Vec
         let chunk = chunk.map_err(openai_network)?;
         received += chunk.len();
         if received > STREAM_LIMIT {
-            return Err("The ChatGPT stream exceeded the Phase 0 response size limit.".into());
+            return Err("The ChatGPT stream exceeded the supported response size.".into());
         }
-        if let Some(output) = sse.push(&chunk)? {
+        if let Some(output) = sse.push(&chunk, &mut on_delta)? {
             return Ok(output);
         }
     }
@@ -146,7 +152,12 @@ struct StreamParser {
 }
 
 impl StreamParser {
-    fn push(&mut self, chunk: &[u8]) -> Result<Option<Vec<Value>>, String> {
+    #[cfg(test)]
+    fn push_test(&mut self, chunk: &[u8]) -> Result<Option<Vec<Value>>, String> {
+        self.push(chunk, &mut |_| {})
+    }
+
+    fn push(&mut self, chunk: &[u8], on_delta: &mut impl FnMut(&str)) -> Result<Option<Vec<Value>>, String> {
         self.pending.extend_from_slice(chunk);
         let mut next_start = 0;
         for (end, byte) in self.pending.iter().enumerate() {
@@ -168,6 +179,11 @@ impl StreamParser {
                 let value: Value = serde_json::from_slice(&data)
                     .map_err(|_| "ChatGPT returned an unreadable stream event.")?;
                 match value["type"].as_str() {
+                    Some("response.output_text.delta") => {
+                        if let Some(delta) = value["delta"].as_str() {
+                            on_delta(delta);
+                        }
+                    }
                     Some("response.completed") => {
                         return value["response"]["output"]
                             .as_array()
@@ -207,7 +223,7 @@ pub fn text(output: &[Value]) -> String {
         .join("\n")
 }
 
-pub fn one_tool<'a>(output: &'a [Value], name: &str) -> Result<&'a Value, String> {
+pub fn one_tool<'a>(output: &'a [Value], expected_namespace: &str, name: &str) -> Result<&'a Value, String> {
     let mut calls = output.iter().filter(|item| item["type"] == "function_call");
     let call = calls
         .next()
@@ -216,8 +232,8 @@ pub fn one_tool<'a>(output: &'a [Value], name: &str) -> Result<&'a Value, String
     let namespace = call["namespace"].as_str().unwrap_or_default();
     let args = call["arguments"].as_str().unwrap_or_default();
     let call_id = call["call_id"].as_str().unwrap_or_default();
-    let matches = (tool_name == name && (namespace.is_empty() || namespace == NAMESPACE))
-        || (tool_name == format!("{NAMESPACE}.{name}") && namespace.is_empty());
+    let matches = (tool_name == name && (namespace.is_empty() || namespace == expected_namespace))
+        || (tool_name == format!("{expected_namespace}.{name}") && namespace.is_empty());
     if !matches || calls.next().is_some() || args.is_empty() || call_id.is_empty() {
         return Err("The model returned an unexpected function call.".into());
     }
@@ -264,12 +280,34 @@ pub fn research_source(url: &str) -> Option<Url> {
 }
 
 pub fn citations(output: &[Value]) -> Result<Vec<Citation>, String> {
+    collect_citations(output, research_source, "Vanguard source")
+}
+
+pub fn public_citations(output: &[Value]) -> Result<Vec<Citation>, String> {
+    collect_citations(output, public_source, "public HTTPS source")
+}
+
+pub fn public_source(input: &str) -> Option<Url> {
+    let url = Url::parse(input).ok()?;
+    let domain = url.domain()?;
+    (url.scheme() == "https"
+        && domain.contains('.')
+        && !domain.ends_with(".localhost")
+        && !domain.ends_with(".local")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none())
+    .then_some(url)
+}
+
+fn collect_citations(output: &[Value], validate: fn(&str) -> Option<Url>, source: &str) -> Result<Vec<Citation>, String> {
     if !output
         .iter()
         .any(|item| item["type"] == "web_search_call" && item["status"] == "completed")
     {
         return Err("The reply contained no completed web search.".into());
     }
+    let mut seen = std::collections::HashSet::new();
     let sources: Vec<_> = output
         .iter()
         .filter_map(|item| item["content"].as_array())
@@ -278,18 +316,20 @@ pub fn citations(output: &[Value]) -> Result<Vec<Citation>, String> {
         .flatten()
         .filter(|annotation| annotation["type"] == "url_citation")
         .filter_map(|annotation| {
-            let url = research_source(annotation["url"].as_str()?)?;
+            let url = validate(annotation["url"].as_str()?)?;
+            if !seen.insert(url.clone()) { return None; }
             Some(Citation {
                 url: url.into(),
                 title: annotation["title"]
                     .as_str()
-                    .unwrap_or("Vanguard source")
+                    .unwrap_or(source)
                     .into(),
             })
         })
+        .take(25)
         .collect();
     if sources.is_empty() {
-        return Err("Web search completed, but it did not cite a Vanguard source.".into());
+        return Err(format!("Web search completed, but it did not cite a {source}."));
     }
     Ok(sources)
 }
@@ -435,28 +475,28 @@ mod tests {
     fn parses_split_crlf_inference_events_and_requires_completion() {
         let mut stream = StreamParser::default();
         assert!(stream
-            .push(b"event: response.created\ndata: {\"type\":\"response.created\"}\n\n")
+            .push_test(b"event: response.created\ndata: {\"type\":\"response.created\"}\n\n")
             .unwrap()
             .is_none());
         assert!(stream
-            .push(b"data: {\"type\":\"response.completed\",\"response\":")
+            .push_test(b"data: {\"type\":\"response.completed\",\"response\":")
             .unwrap()
             .is_none());
-        assert!(stream.push(b"{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"synthetic\"}]}]}}\r\n\r").unwrap().is_none());
-        let output = stream.push(b"\n").unwrap().unwrap();
+        assert!(stream.push_test(b"{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"synthetic\"}]}]}}\r\n\r").unwrap().is_none());
+        let output = stream.push_test(b"\n").unwrap().unwrap();
         assert_eq!(text(&output), "synthetic");
         assert!(StreamParser::default()
-            .push(b"data: {\"type\":\"response.failed\"}\n\n")
+            .push_test(b"data: {\"type\":\"response.failed\"}\n\n")
             .is_err());
     }
 
     #[test]
     fn validates_namespaced_function_and_builds_read_only_followup() {
         let output = vec![json!({
-            "type": "function_call", "namespace": NAMESPACE, "name": READ_TOOL,
+            "type": "function_call", "namespace": FIXTURE_NAMESPACE, "name": READ_TOOL,
             "arguments": "{}", "call_id": "call_example"
         })];
-        let call = one_tool(&output, READ_TOOL).unwrap();
+        let call = one_tool(&output, FIXTURE_NAMESPACE, READ_TOOL).unwrap();
         let body = followup(
             tool_request("synthetic-model", "read fixture", READ_TOOL),
             call,
@@ -466,8 +506,8 @@ mod tests {
         assert_eq!(body["tool_choice"], "none");
         assert_eq!(body["input"][2]["type"], "function_call_output");
         assert_eq!(body["input"][2]["call_id"], "call_example");
-        assert!(one_tool(&output, PROPOSE_TOOL).is_err());
-        assert!(one_tool(&[call.clone(), call.clone()], READ_TOOL).is_err());
+        assert!(one_tool(&output, FIXTURE_NAMESPACE, PROPOSE_TOOL).is_err());
+        assert!(one_tool(&[call.clone(), call.clone()], FIXTURE_NAMESPACE, READ_TOOL).is_err());
     }
 
     #[test]

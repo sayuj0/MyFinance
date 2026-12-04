@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assistant;
 mod auth;
 mod backup;
 mod dashboard;
@@ -32,6 +33,7 @@ const PROPOSED_SALARY: i64 = 10_500_000;
 
 struct AppState {
     data: PathBuf,
+    assistant: tokio::sync::Mutex<assistant::Session>,
     auth: Result<Auth, String>,
     client: Client,
     workspace: Arc<Workspace>,
@@ -479,7 +481,7 @@ async fn chatgpt_read_fixture(state: State<'_, AppState>, model: String) -> Resu
         );
         body["include"] = json!(["reasoning.encrypted_content"]);
         let output = services::response(&state.client, &access, &body).await?;
-        let call = services::one_tool(&output, services::READ_TOOL)?;
+        let call = services::one_tool(&output, services::FIXTURE_NAMESPACE, services::READ_TOOL)?;
         let args: Value = serde_json::from_str(call["arguments"].as_str().expect("validated arguments"))
             .map_err(|_| "The model returned invalid read-only tool arguments.")?;
         if args != json!({}) {
@@ -509,7 +511,7 @@ async fn chatgpt_propose_salary(
             services::PROPOSE_TOOL,
         );
         let output = services::response(&state.client, &access, &body).await?;
-        let call = services::one_tool(&output, services::PROPOSE_TOOL)?;
+        let call = services::one_tool(&output, services::FIXTURE_NAMESPACE, services::PROPOSE_TOOL)?;
         let args: SalaryArguments = serde_json::from_str(call["arguments"].as_str().expect("validated arguments"))
             .map_err(|_| "The model returned invalid salary proposal arguments.")?;
         if args.annual_salary_cents != PROPOSED_SALARY {
@@ -611,6 +613,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
             );
             app.manage(AppState {
                 data,
+                assistant: Default::default(),
                 auth,
                 client,
                 workspace,
@@ -621,6 +624,19 @@ fn run(rehearsal_data: Option<PathBuf>) {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_status,
+            assistant::assistant_send,
+            assistant::assistant_review_context,
+            assistant::assistant_scope_permissions,
+            assistant::assistant_set_scope,
+            assistant::assistant_share_context,
+            assistant::assistant_review_changes,
+            assistant::assistant_apply,
+            assistant::assistant_decline,
+            assistant::assistant_reset,
+            assistant::assistant_audit,
+            assistant::assistant_undo,
+            assistant::assistant_research,
+            assistant::assistant_open_source,
             overview_load,
             overview_save_layout,
             overview_save_snapshot,

@@ -6,7 +6,7 @@
 - **Phase 3 · Core finances.** Add income profiles and paycheck estimates, recurring expenses, dated asset valuations, and actual and planned loans. Connect the records to Overview, Net Worth Analysis, and upcoming commitments.
 - **Phase 4 · Wealth.** Add the portfolio and activity ledger, FIFO cost basis, end-of-day market prices, exposure and flow-adjusted performance, and retirement scenarios. Connect investment data to Overview and use one selected valuation per linked account.
 - **Phase 5 · Planning.** Add savings targets and an emergency reserve calculator, vacation budgets and comparisons, paycheck allocation, purchase financing and household what-if forecasts, tax estimates, a financial calendar, and optional desktop reminders.
-- **Phase 6 · Assistant.** Integrate verified ChatGPT capabilities, scoped context disclosures, audit, and undo.
+- **Phase 6 · Assistant.** Add the Luna-default chat and guided setup, category permissions, one-time disclosure review, typed change proposals, local approval, and audit with undo.
 - **Phase 7 · Release.** Verify installation, upgrades, backup recovery, security, and performance on the target PC.
 
-Phases 4 and 5 have synthetic automated and desktop coverage. Live Massive retrieval remains pending an authorized API key. The approved-context AI workflow, including travel research and allocation suggestions, belongs with Phase 6.
+Phases 4 and 5 have synthetic automated and desktop coverage. Live Massive retrieval remains pending an authorized API key. Phase 6 adds public research as a separate chat mode. Live web search availability depends on the connected ChatGPT plan and selected model.
