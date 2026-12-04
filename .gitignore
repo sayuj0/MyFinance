@@ -1,0 +1,11 @@
+/.tooling/
+/dist/
+/node_modules/
+/src-tauri/target/
+/src-tauri/gen/
+/.env
+/.env.*
+*.sqlite*
+*.dpapi
+*.log
+/test-results/
