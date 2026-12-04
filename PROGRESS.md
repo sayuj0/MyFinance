@@ -67,3 +67,7 @@ The Windows development environment, standalone Tauri prototype, local SQLite fi
 - Luna proposed a new synthetic profile with an $84,000 salary and $2,450 take-home pay. Preview left the database and audit trail unchanged. One approval saved the profile and its audit entry. Duplicate approval was rejected and undo restored the empty workspace.
 - Public web research produced no completed search with the standard requested or automatic tool selection. The explicit preview tool returned HTTP 400. MyFinance withheld unverified answers. OpenAI documents that web search through the connection depends on model and account or workspace policy. [Sign in with ChatGPT preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 - Release Clippy and 49 automated Rust tests passed. The live checks used disposable databases and the existing authorized ChatGPT connection.
+
+### Windows chat availability
+
+- The desktop and Start menu shortcuts opened MyFinance 0.5.0. The approved update installed version 0.7.1 at their existing target. The updated app opened AI Assistant with GPT-6 Luna, an enabled guided setup button, and an editable message field.
