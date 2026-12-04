@@ -9,11 +9,19 @@ import type { Range, Snapshot } from "./overview-data";
 const compactMoney = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1,
 });
+const exactAxisMoney = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
 const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const dateValue = (date: string) => Date.parse(date + "T00:00:00Z");
 const width = 620;
 const height = 148;
 const inset = 7;
+
+export function moneyAxisLabels(values: number[]) {
+  const compact = values.map((value) => compactMoney.format(value));
+  return new Set(compact).size < new Set(values).size ? values.map((value) => exactAxisMoney.format(value)) : compact;
+}
 
 export function ChartEmpty({ children, privateView = false }: { children: ReactNode; privateView?: boolean }) {
   return (
@@ -65,8 +73,8 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
         <>
           <div className="chart-plot">
             <div className="chart-axis" aria-hidden="true">
-              {[top, (top + bottom) / 2, bottom].map((value, index) =>
-                <span key={index}>{compactMoney.format(value / 100)}</span>)}
+              {moneyAxisLabels([top / 100, (top + bottom) / 200, bottom / 100]).map((label, index) =>
+                <span key={index}>{low !== high || index === 1 ? label : ""}</span>)}
             </div>
             <svg viewBox={"0 0 " + width + " " + height} preserveAspectRatio="none"
               tabIndex={0} role="group" aria-label="Interactive net worth history" aria-describedby={axis}
@@ -104,7 +112,8 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
             <span>{shortDate.format(first)}</span>{first !== last && <span>{shortDate.format(last)}</span>}
           </div>
           <div className="trend-readout" id={axis} aria-live="polite">
-            <span>{formatSnapshotDate(active.item.date)}</span><strong>{formatAmount(netAmount(active.item))}</strong>
+            <span>{formatSnapshotDate(active.item.date)}{active.item.estimated ? " · Includes estimates" : ""}</span>
+            <strong>{formatAmount(netAmount(active.item))}</strong>
             <span className="chart-keyboard">Arrow keys to explore</span>
           </div>
         </>

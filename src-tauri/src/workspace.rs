@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Mutex, time::Duration};
 
 pub const DEFAULT_MODEL: &str = "gpt-6-luna";
-pub const CURRENT_SCHEMA: i64 = 3;
+pub const CURRENT_SCHEMA: i64 = 6;
 const APPLICATION_ID: i64 = 0x4D59464E;
 
 const INITIAL_SCHEMA: &str = "
@@ -192,6 +192,21 @@ pub fn migrate(db: &mut Connection, target: i64) -> Result<(), String> {
     if current < 3 && target >= 3 {
         tx.execute_batch(OVERVIEW_SCHEMA).map_err(storage_error)?;
         current = 3;
+    }
+    if current < 4 && target >= 4 {
+        tx.execute_batch(include_str!("finance/schema.sql"))
+            .map_err(storage_error)?;
+        current = 4;
+    }
+    if current < 5 && target >= 5 {
+        tx.execute_batch(include_str!("wealth/schema.sql"))
+            .map_err(storage_error)?;
+        current = 5;
+    }
+    if current < 6 && target >= 6 {
+        tx.execute_batch(include_str!("planning/schema.sql"))
+            .map_err(storage_error)?;
+        current = 6;
     }
     tx.pragma_update(None, "user_version", current)
         .map_err(storage_error)?;

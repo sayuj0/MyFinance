@@ -1,11 +1,14 @@
 use chrono::{Local, NaiveDate};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-use crate::workspace::Workspace;
-
-const MAX_AMOUNT: i64 = 9_007_199_254_740_991;
+use crate::{
+    finance::{self, amounts::MAX_MINOR},
+    planning,
+    wealth::{self, pricing::Prices},
+    workspace::Workspace,
+};
 const DEFAULTS: &[(&str, Size)] = &[
     ("net-worth", Size::Wide),
     ("balance-sheet", Size::Small),
@@ -54,6 +57,8 @@ pub struct Snapshot {
     date: String,
     assets_minor: String,
     liabilities_minor: String,
+    from_records: bool,
+    estimated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,10 +67,22 @@ pub struct OverviewData {
     layout: Vec<LayoutItem>,
     defaults: Vec<LayoutItem>,
     snapshots: Vec<Snapshot>,
+    finances: finance::CoreSummary,
+    market: wealth::MarketSummary,
+    planning: planning::PlanningSummary,
 }
 
+#[cfg(test)]
 pub fn load(workspace: &Workspace) -> Result<OverviewData, String> {
+    load_with_market(workspace, Prices::new())
+}
+
+pub fn load_with_market(workspace: &Workspace, prices: Prices) -> Result<OverviewData, String> {
     let db = workspace.connection.lock().map_err(|_| storage_error())?;
+    load_at(&db, Local::now().date_naive(), prices)
+}
+
+fn load_at(db: &Connection, today: NaiveDate, prices: Prices) -> Result<OverviewData, String> {
     let defaults = default_layout();
     let saved: Option<String> = db
         .query_row(
@@ -84,10 +101,14 @@ pub fn load(workspace: &Workspace) -> Result<OverviewData, String> {
         }
         None => defaults.clone(),
     };
+    let (market, balances) = wealth::overview(db, prices, today)?;
     Ok(OverviewData {
         layout,
         defaults,
-        snapshots: snapshots(&db)?,
+        snapshots: snapshots(db)?,
+        finances: finance::summary(db, today, &balances)?,
+        market,
+        planning: planning::summary(db, today)?,
     })
 }
 
@@ -126,7 +147,8 @@ pub fn save_layout(
 
 fn snapshots(db: &Connection) -> Result<Vec<Snapshot>, String> {
     let mut query = db.prepare(
-        "SELECT captured_on, assets_minor, liabilities_minor FROM net_worth_snapshots ORDER BY captured_on",
+        "SELECT s.captured_on, s.assets_minor, s.liabilities_minor, r.captured_on IS NOT NULL, coalesce(r.estimated, 0)
+        FROM net_worth_snapshots s LEFT JOIN net_worth_recorded_sources r ON s.captured_on = r.captured_on ORDER BY s.captured_on",
     ).map_err(|_| storage_error())?;
     let rows = query
         .query_map([], |row| {
@@ -134,6 +156,8 @@ fn snapshots(db: &Connection) -> Result<Vec<Snapshot>, String> {
                 date: row.get(0)?,
                 assets_minor: row.get::<_, i64>(1)?.to_string(),
                 liabilities_minor: row.get::<_, i64>(2)?.to_string(),
+                from_records: row.get(3)?,
+                estimated: row.get(4)?,
             })
         })
         .map_err(|_| storage_error())?;
@@ -154,7 +178,8 @@ pub fn save_snapshot(workspace: &Workspace, input: SnapshotInput) -> Result<Vec<
     let liabilities = amount(&input.liabilities_minor)?;
     let db = workspace.connection.lock().map_err(|_| storage_error())?;
     let sql = if input.edit {
-        "UPDATE net_worth_snapshots SET assets_minor = ?2, liabilities_minor = ?3 WHERE captured_on = ?1"
+        "UPDATE net_worth_snapshots SET assets_minor = ?2, liabilities_minor = ?3 WHERE captured_on = ?1
+         AND NOT EXISTS (SELECT 1 FROM net_worth_recorded_sources WHERE captured_on = ?1)"
     } else {
         "INSERT INTO net_worth_snapshots VALUES (?1, ?2, ?3) ON CONFLICT(captured_on) DO NOTHING"
     };
@@ -163,7 +188,7 @@ pub fn save_snapshot(workspace: &Workspace, input: SnapshotInput) -> Result<Vec<
         .map_err(|_| storage_error())?;
     if changed != 1 {
         return Err(if input.edit {
-            "The snapshot no longer exists."
+            "The manual snapshot no longer exists or was recorded from account and loan balances."
         } else {
             "There is already a snapshot for that date. Open it to edit the amounts."
         }
@@ -172,11 +197,55 @@ pub fn save_snapshot(workspace: &Workspace, input: SnapshotInput) -> Result<Vec<
     snapshots(&db)
 }
 
+#[cfg(test)]
+pub fn record_balances(workspace: &Workspace, day: NaiveDate) -> Result<OverviewData, String> {
+    record_balances_with_market(workspace, day, Prices::new())
+}
+
+pub fn record_balances_with_market(
+    workspace: &Workspace,
+    day: NaiveDate,
+    prices: Prices,
+) -> Result<OverviewData, String> {
+    let mut db = workspace.connection.lock().map_err(|_| storage_error())?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| storage_error())?;
+    let mut overview = load_at(&tx, day, prices)?;
+    let balance = overview
+        .finances
+        .balance
+        .as_ref()
+        .ok_or("Record an account valuation or loan balance first.")?;
+    let assets = amount(&balance.assets_minor)?;
+    let liabilities = amount(&balance.liabilities_minor)?;
+    let changed = tx
+        .execute(
+            "INSERT INTO net_worth_snapshots VALUES (?1, ?2, ?3) ON CONFLICT(captured_on) DO UPDATE
+         SET assets_minor = excluded.assets_minor, liabilities_minor = excluded.liabilities_minor
+         WHERE EXISTS (SELECT 1 FROM net_worth_recorded_sources WHERE captured_on = ?1)",
+            params![balance.date, assets, liabilities],
+        )
+        .map_err(|_| storage_error())?;
+    if changed == 0 {
+        return Err(
+            "A manual snapshot already exists for today. Its amounts were preserved.".into(),
+        );
+    }
+    tx.execute(
+        "INSERT INTO net_worth_recorded_sources VALUES (?1, ?2) ON CONFLICT(captured_on) DO UPDATE SET estimated = excluded.estimated",
+        params![balance.date, balance.estimated],
+    ).map_err(|_| storage_error())?;
+    overview.snapshots = snapshots(&tx)?;
+    tx.commit().map_err(|_| storage_error())?;
+    Ok(overview)
+}
+
 fn amount(input: &str) -> Result<i64, String> {
     input
         .parse::<i64>()
         .ok()
-        .filter(|value| (0..=MAX_AMOUNT).contains(value))
+        .filter(|value| (0..=MAX_MINOR).contains(value))
         .ok_or_else(|| "Enter a nonnegative total within the supported USD range.".into())
 }
 

@@ -28,3 +28,26 @@ The Windows development environment, standalone Tauri prototype, local SQLite fi
 - The x64 installer upgraded the rehearsal installation from 0.2.1 to 0.3.0 and then to 0.3.1. A layout changed in the installed app survived the second upgrade and relaunched with the card order, width, and visibility intact. Native checks confirmed drag reordering, move buttons, width selection, show and hide, and saving and restoring the default layout.
 - Native navigation checks opened Net Worth Analysis and the Investments Portfolio tab from dashboard cards, and opened the notification panel from the bell. The snapshot form opened and was canceled with no records added to the workspace.
 - The synthetic chart preview verified weekly range filtering, inspection of net worth points with the keyboard, and selecting liabilities in the balance ring. No sample financial balances were written to the workspace. The app was left on Overview with its default widget layout.
+
+## Phase 3 core finances
+
+- The 0.4.0 production frontend build, Rust formatting, release Clippy, and 28 automated Rust tests passed before Phase 4. An isolated Windows test workspace displayed $88,000.00 in net worth and $4,063.83 in estimated monthly cash flow. It excluded the synthetic $40,000 planned loan and the projected asset price from current totals.
+- The Windows rehearsal saved a net worth snapshot, increased a synthetic allowance from $200 to $225, and verified that the $108,000 salary preview left the saved $96,000 profile intact. The synthetic loan projection showed $308.79 in interest savings with extra principal. The user stopped the remaining Windows interaction during the loan view.
+
+## Phase 4 wealth management
+
+- MyFinance 0.5.0 adds the investment ledger, security values and allocation, flow-adjusted portfolio history, benchmark comparison, and retirement projections. Overview uses the selected valuation source for each account. Massive end-of-day bars use a separate local cache, and prices can also be entered manually.
+- TypeScript, the production frontend bundle, the optimized Windows executable, and the 0.5.0 x64 NSIS installer built successfully. At the user's request, Phase 4 testing is paused. The implementation remains uncommitted pending verification.
+
+## Phase 5 planning
+
+- MyFinance 0.6.0 adds savings goals, an emergency reserve calculator, vacation budgets and comparisons, paycheck allocation, cash and financed purchase estimates, household and retirement what-if projections, a US tax estimator, and the Financial Calendar. Overview reads goal, trip, and calendar summaries. The toolbar bell displays reminders, with optional Windows notifications while the installed app is running.
+- Scenario results, scheduled contributions, vacation budgets, and financing projections use separate planning records. They leave confirmed financial records intact. Vacation estimates support user-entered sources and dated USD conversions. Federal estimates use supported 2025–2027 tables, and state amounts use user inputs.
+- The final TypeScript build, optimized Windows executable, and 0.6.0 x64 NSIS package built successfully. Testing is paused at the user's request, so runtime and installer verification remain pending. The Phase 5 source remains uncommitted.
+
+## Phase 4 and Phase 5 verification
+
+- Testing resumed at the user's request. The optimized Rust suite passed 42 automated checks, and release Clippy passed with warnings denied. The coverage includes schema 4 and 5 upgrades, fractional FIFO and splits, return calculations, retirement matching and vesting, local market response parsing and cache, dated FX, purchase financing, taxes, goal funding, scenario isolation, and SQLite reminder state.
+- The Windows synthetic rehearsal showed a $1,034.51 portfolio, $89,034.51 net worth, a $975.00 converted vacation budget, a $9,000.00 emergency reserve, and $1,406.71 in unallocated regular pay. It opened the holdings, return and retirement views, computed the side-by-side budget scenario and $420.00 federal tax estimate, and checked the calendar and unread reminder count.
+- A separately identified Windows verification package installed and opened successfully. Editing the synthetic goal from $500.00 to $525.00 persisted in SQLite. The installed build recorded four reminders accepted by the Windows notification plugin. System toast appearance and credentialed live Massive retrieval remain unverified.
+- The chart labels preserve precision when compact labels would repeat, and the allocation legend uses dark theme styling. The standard Windows installer was rebuilt.

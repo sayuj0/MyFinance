@@ -9,9 +9,15 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import {
   destinations, hasTabs, navigation, pageTabs, primaryNavigation,
-  standaloneDescriptions, utilityNavigation,
+  utilityNavigation,
 } from "./navigation";
 import type { Route, TabId, TabRoute, View } from "./navigation";
+import { FinanceWorkspace } from "./finance";
+import { WealthWorkspace } from "./wealth";
+import { PlanningWorkspace } from "./planning";
+import { eventLabels } from "./planning-data";
+import type { Inbox, PlanningEvent } from "./planning-data";
+import { formatSnapshotDate } from "./overview-data";
 import { Overview } from "./overview";
 import { Settings } from "./settings";
 import type { SettingsTab } from "./settings";
@@ -117,7 +123,7 @@ function App() {
               aria-pressed={assistant} onClick={() => setAssistant((open) => !open)}>
               <Bot size={18} />
             </button>
-            <NotificationCenter />
+            <NotificationCenter enabled={!!status} openCalendar={() => navigate("planning", { view: "calendar" })} />
           </div>
         </header>
 
@@ -133,19 +139,15 @@ function App() {
               navigate={({ page, view, settings }) => navigate(page, { view, settings })} />}
             {hasTabs(route) && activeTab && (
               <PageTabs route={route} label={selected.label} active={activeTab.id}
-                select={(id) => navigate(route, { view: id })} />
+                select={(id) => navigate(route, { view: id })} privateView={privacy}
+                openAccounts={() => navigate("finances", { view: "accounts" })} />
             )}
             {route === "settings" && status &&
               <Settings tab={tab} onTab={setTab} workspace={status} update={update} onRestore={setStatus}
                 connection={connection} onConnection={setConnection} />}
             {route === "assistant" && <AssistantCard model={model} connected={connection.planEnabled} navigate={navigate} />}
-            {(route === "debt" || route === "goals" || route === "vacations") && (
-              <section className="surface empty-view" aria-label={selected.label + " status"}>
-                <span className="tile-icon"><selected.icon size={20} /></span>
-                <h2>Section in development</h2>
-                <p>{standaloneDescriptions[route]}</p>
-              </section>
-            )}
+            {route === "debt" && status && <FinanceWorkspace view="debt" privateView={privacy} />}
+            {(route === "goals" || route === "vacations") && status && <PlanningWorkspace key={route} view={route} privateView={privacy} />}
           </main>
 
           {assistant && (
@@ -183,14 +185,19 @@ function SidebarLinks({ items, route, navigate, label, bottom = false }: {
   );
 }
 
-function PageTabs({ route, label, active, select }: {
+function PageTabs({ route, label, active, select, privateView, openAccounts }: {
   route: TabRoute;
   label: string;
   active: TabId;
   select: (tab: TabId) => void;
+  privateView: boolean;
+  openAccounts: () => void;
 }) {
   const tabs = pageTabs[route];
   const panel = tabs.find(({ id }) => id === active) ?? tabs[0];
+  const coreView = panel.id === "income" || panel.id === "expenses" || panel.id === "accounts" ? panel.id : undefined;
+  const wealthView = panel.id === "portfolio" || panel.id === "holdings" || panel.id === "performance" || panel.id === "retirement" ? panel.id : undefined;
+  const planningView = panel.id === "allocation" || panel.id === "simulator" || panel.id === "purchases" || panel.id === "tax" || panel.id === "calendar" ? panel.id : undefined;
   function move(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
     switch (event.key) {
@@ -215,20 +222,57 @@ function PageTabs({ route, label, active, select }: {
           </button>,
         )}
       </div>
-      <section className="surface empty-view" id={route + "-panel"} role="tabpanel"
+      <section className="finance-tab" id={route + "-panel"} role="tabpanel"
         aria-labelledby={"view-" + panel.id} tabIndex={0}>
-        <span className="tile-icon"><panel.icon size={20} /></span>
-        <h2>Section in development</h2>
-        <p>{panel.description}</p>
+        {coreView ? <FinanceWorkspace key={coreView} view={coreView} privateView={privateView} />
+          : wealthView ? <WealthWorkspace view={wealthView} privateView={privateView} openAccounts={openAccounts} />
+          : planningView && <PlanningWorkspace view={planningView} privateView={privateView} />}
       </section>
     </>
   );
 }
 
-function NotificationCenter() {
+function NotificationCenter({ enabled, openCalendar }: { enabled: boolean; openCalendar: () => void }) {
   const [open, setOpen] = useState(false);
+  const [events, setEvents] = useState<PlanningEvent[]>([]);
+  const [error, setError] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const loading = useRef(false);
+  const dismissing = useRef(false);
+
+  async function refresh() {
+    if (!enabled || loading.current || dismissing.current) return;
+    loading.current = true;
+    try { const inbox = await invoke<Inbox>("planning_inbox"); setEvents(inbox.events); setError(undefined); }
+    catch (failure) { setError(displayError(failure)); }
+    finally { loading.current = false; }
+  }
+
+  useEffect(() => {
+    if (!enabled) return;
+    const update = () => void refresh();
+    update();
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener("planning-updated", update);
+    window.addEventListener("focus", update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("planning-updated", update);
+      window.removeEventListener("focus", update);
+    };
+  }, [enabled]);
+
+  async function dismiss(id: string) {
+    if (dismissing.current || loading.current) return;
+    dismissing.current = true;
+    try {
+      await invoke("planning_dismiss_alerts", { ids: [id] });
+      setEvents((items) => items.filter((event) => event.id !== id));
+      setError(undefined);
+    } catch (failure) { setError(displayError(failure)); }
+    finally { dismissing.current = false; }
+  }
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -250,13 +294,18 @@ function NotificationCenter() {
 
   return (
     <div className="notification-center" ref={root}>
-      <button ref={trigger} className="icon-button" aria-label="Notifications" title="Notifications"
-        aria-expanded={open} aria-controls={open ? "notification-inbox" : undefined} onClick={() => setOpen(!open)}>
-        <Bell size={18} />
+      <button ref={trigger} className="icon-button" aria-label={events.length ? `Notifications, ${events.length} unread` : "Notifications"} title="Notifications"
+        aria-expanded={open} aria-controls={open ? "notification-inbox" : undefined} onClick={() => { setOpen(!open); if (!open) void refresh(); }}>
+        <Bell size={18} />{events.length > 0 && <span className="plan-alert-badge" aria-hidden="true" />}
       </button>
       {open && <section className="surface notification-inbox" id="notification-inbox" aria-labelledby="notification-heading">
         <h2 id="notification-heading">Notifications</h2>
-        <p>No notifications yet.</p>
+        {error && <p role="alert">{error}</p>}
+        {events.length ? <ul className="plan-alert-items">{events.map((event) => <li key={event.id}>
+          <div><strong>{event.name}</strong><p>{eventLabels[event.kind]} · {formatSnapshotDate(event.date)}</p></div>
+          <button className="table-action" aria-label={`Dismiss ${event.name} reminder`} onClick={() => void dismiss(event.id)}>Dismiss</button>
+        </li>)}</ul> : <p>No unread reminders.</p>}
+        <button className="surface-link" onClick={() => { setOpen(false); openCalendar(); }}>Open Financial Calendar <ArrowRight size={15} /></button>
       </section>}
     </div>
   );

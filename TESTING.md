@@ -1,5 +1,30 @@
 # Testing
 
+## Phase 5
+
+The optimized Rust suite checks schema 6 migration, dated currency conversion, cent-rounded financing, scenario isolation, funding deadlines, emergency reserves, paycheck allocations, tax estimates, and persisted inbox dismissal. The synthetic Windows rehearsal checks the savings pages, emergency reserve preview, vacation estimates, scenario comparison, tax planner, paycheck allocation, calendar, and notification inbox.
+
+The separately identified verification installer checks Windows setup and launch against a synthetic SQLite database. The reminder check confirms that the Windows notification plugin accepts the request and SQLite stores the delivery IDs. Visual display in the system toast area requires a separate check.
+
+## Phase 4
+
+The optimized Rust suite checks migration from schema 4, fractional FIFO cost, split handling, equity marks, external flows, retirement matching and vesting, provider response validation, rate limiting, and cache clearing. The synthetic Windows rehearsal checks Overview totals, Portfolio, Holdings, flow-adjusted Performance, and Retirement. Live Massive retrieval still needs an authorized API key. The market tests use fixture data and a local cache.
+
+## Phase 3
+
+The optimized Rust suite uses deterministic synthetic workspaces and dates to verify payroll estimates, deduction and actual paycheck rules, recurrence, loan amortization, validation, net worth, cash flow, schema migration, and reopening SQLite. Test data includes a planned loan and projected account value that must be excluded from current totals.
+
+On Windows, run the isolated native rehearsal after building the frontend. It seeds synthetic records for Phases 3–5. Close the synthetic verification window to finish the run. To prepare a fixture for a separately identified installer, set `MYFINANCE_SYNTHETIC_EXPORT` to a new SQLite filename and run `export_synthetic_workspace` with `--ignored`. Launch the verification app with its own application data directory and WebView profile.
+
+```powershell
+. .\scripts\use-toolchain.ps1
+npm.cmd run build
+cargo test --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml
+cargo test --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml native_synthetic_rehearsal -- --ignored --nocapture
+```
+
+Federal tables were checked against the IRS publications for [2025 brackets](https://www.irs.gov/irb/2024-45_IRB), [2025 standard deductions and 2026 brackets and deductions](https://www.irs.gov/irb/2025-45_IRB), and [2027 brackets and deductions](https://www.irs.gov/irb/2026-48_irb). Payroll taxes use the [SSA employee rates and 2025–2026 wage bases](https://www.ssa.gov/cola/factsheets/2026.html), [2027 wage base](https://www.ssa.gov/news/en/cola/factsheets/2027.html), and [IRS Additional Medicare thresholds](https://www.irs.gov/taxtopics/tc560).
+
 ## Phase 2
 
 The optimized Rust tests exercise the schema 3 migration, snapshot input validation and chronology, and persistence of a reordered, resized, hidden layout across reopen. Frontend checks cover time-range boundaries, exact cent formatting and parsing, and widget moves.

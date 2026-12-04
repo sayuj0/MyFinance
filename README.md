@@ -1,6 +1,6 @@
 # MyFinance
 
-MyFinance is a local Windows desktop application for personal financial planning. Phase 2 adds the Overview dashboard, interactive Net Worth charts, and SQLite-persisted widget layouts to the desktop foundation.
+MyFinance is a local Windows desktop application for personal financial planning. Its Overview uses recorded income, expenses, assets, loans, and investment activity for financial summaries.
 
 ## Install and launch
 
@@ -9,7 +9,12 @@ Run the x64 setup executable under `src-tauri/target/release/bundle/nsis`. Setup
 ## Workspace and settings
 
 - Use the sidebar or **Ctrl+K** to navigate. Finances, Investments, and Planning each have internal tabs. The **Net Worth** widget opens its detail view. The toolbar bell opens Notifications.
-- Use **Record snapshot** to enter your dated USD asset and liability totals. The history chart supports time filters and keyboard exploration. **Customize** lets you move, resize, hide, or restore dashboard widgets and save the layout.
+- Under **Finances**, set up an income profile, recurring expenses, and USD assets. Enter required loan payments under **Loans & Debt** to include them once in cash flow. Mark hypothetical loans as planned and use **Payoff schedule** to compare extra principal payments.
+- Under **Net Worth**, use **Save today's snapshot** to add current records to the historical chart. You can also enter historical totals manually. **Customize** lets you move, resize, hide, or restore dashboard widgets and save the layout.
+- Under **Investments → Holdings**, use the USD brokerage or retirement accounts you set up in Assets & Accounts. Record actual cash deposits and trades with exact shares and execution prices. Choose the ledger as an account's valuation source if its cash and holdings are complete.
+- **Investments → Portfolio** accepts manual unit prices and can fetch Massive end-of-day prices with your own key. **Performance** compares returns against a price benchmark. **Retirement** uses recorded balances and explicit assumptions for hypothetical forecasts.
+- **Savings & Goals** and **Vacations** let you set targets, track amounts saved, compare travel budgets, and see the effect of the funding plans on monthly cash flow. **Finances → Paycheck Allocation** plans how to use each regular paycheck after baseline reserves.
+- **Planning** compares what-if scenarios, finances major purchases, estimates tax balances, and displays the Financial Calendar. The toolbar bell opens the reminder inbox. Optional Windows notifications are available from the Calendar while the app is open.
 - The compact sidebar preference, financial privacy switch, and model preference persist across launches.
 - **Settings → AI & models** starts with **GPT-6 Luna**. Choose another preferred model or refresh the list from your connected ChatGPT account.
 - **Settings → Backup & restore** creates or opens a passphrase-protected `.mfbackup` archive. Restore validates the archive and saves an encrypted recovery copy before replacing current workspace data. Keep your passphrase with your recovery records.

@@ -213,8 +213,11 @@ mod tests {
     fn open_fixture(path: &Path) -> Workspace {
         let ws = Workspace::open(path).unwrap();
         let db = ws.connection.lock().unwrap();
-        db.execute("INSERT INTO accounts VALUES ('test', ?1, 'USD')", [ACCOUNT])
-            .unwrap();
+        db.execute(
+            "INSERT INTO accounts (id, name, currency) VALUES ('test', ?1, 'USD')",
+            [ACCOUNT],
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO account_valuations VALUES ('test','USD','2026-12-03',345678,'confirmed')",
             [],

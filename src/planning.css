@@ -1,0 +1,33 @@
+.plan-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; }
+.plan-status { font-weight: 650; color: var(--accent); }
+.status-funded, .status-onTrack { color: #91cbb3; }
+.status-overdue, .status-short { color: #f0b0aa; }
+.plan-progress { appearance: none; height: 7px; flex: 1 1 100px; border: 0; overflow: hidden; border-radius: 8px; }
+.plan-progress::-webkit-progress-bar { background: #272c3c; }
+.plan-progress::-webkit-progress-value { background: #a2aafe; }
+.plan-checks { display: grid; gap: 5px; }
+.plan-choice-group { margin: 0; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.plan-choice-group legend { color: #d9def0; padding: 0 3px; }
+.plan-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.plan-weekday { color: var(--muted); text-align: center; padding: 5px 0; }
+.plan-day, .plan-blank-day { min-height: 79px; border-radius: 8px; border: 1px solid #282d3b; background: #10131d; }
+.plan-blank-day { opacity: .43; }
+.plan-day { display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; min-width: 0; padding: 5px; }
+.plan-day:hover { background: #222737; }
+.plan-day[aria-current="date"] > span { color: #c2c8ff; font-weight: 700; }
+.plan-day[aria-pressed="true"] { border-color: #777fc9; background: #232843; }
+.plan-day small { color: #c4cadc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-day .calendar-event { border-left: 2px solid #99a6f2; padding-left: 4px; }
+.plan-day .event-paycheck { border-color: #7abbac; }
+.plan-day .event-goalDeadline, .plan-day .event-vacationDeadline { border-color: #dfac83; }
+.plan-day .event-bill, .plan-day .event-loan { border-color: #b6a1dc; }
+.plan-calendar-filter { margin: 0; display: flex; align-items: center; gap: 8px; }
+.plan-calendar-filter select { width: auto; }
+.plan-alert-badge { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: #a6afff; }
+.plan-alert-items { max-height: 300px; overflow: auto; list-style: none; padding: 0; margin: 10px 0; }
+.plan-alert-items li { padding: 8px 0; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.plan-alert-items strong { overflow-wrap: anywhere; }
+.plan-alert-items li p { font-size: 12px; }
+.plan-alert-items .table-action { flex-shrink: 0; }
+.notification-center > .icon-button { position: relative; }
+@media (max-width: 800px) { .plan-day, .plan-blank-day { min-height: 61px; } .plan-day small { font-size: 10px; } }

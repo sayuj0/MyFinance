@@ -1,10 +1,15 @@
+import type { CoreSummary } from "./finance-data";
+import type { PlanningSummary } from "./planning-data";
+import type { MarketSummary } from "./wealth-data";
+
 export type Size = "small" | "medium" | "wide" | "full";
 
 export type LayoutItem = { id: string; size: Size; hidden: boolean };
 
-export type Snapshot = { date: string; assetsMinor: string; liabilitiesMinor: string };
+export type Snapshot = { date: string; assetsMinor: string; liabilitiesMinor: string; fromRecords?: boolean; estimated?: boolean };
 
-export type OverviewData = { layout: LayoutItem[]; defaults: LayoutItem[]; snapshots: Snapshot[] };
+export type OverviewData = { layout: LayoutItem[]; defaults: LayoutItem[]; snapshots: Snapshot[]; finances: CoreSummary;
+  market: MarketSummary; planning: PlanningSummary };
 
 export const ranges = ["1W", "1M", "3M", "YTD", "1Y", "ALL"] as const;
 export type Range = typeof ranges[number];
@@ -28,7 +33,8 @@ export function formatAmount(value: bigint | string) {
 
 export function amountInput(minor: string) {
   const value = BigInt(minor);
-  return String(value / 100n) + "." + String(value % 100n).padStart(2, "0");
+  const magnitude = value < 0n ? -value : value;
+  return (value < 0n ? "-" : "") + String(magnitude / 100n) + "." + String(magnitude % 100n).padStart(2, "0");
 }
 
 export function parseAmount(value: string): string | undefined {
@@ -40,8 +46,7 @@ export function parseAmount(value: string): string | undefined {
 
 export const netAmount = (snapshot: Snapshot) => BigInt(snapshot.assetsMinor) - BigInt(snapshot.liabilitiesMinor);
 
-export function snapshotsInRange(snapshots: Snapshot[], range: Range, today = localDate()) {
-  if (range === "ALL") return snapshots;
+export function rangeStart(range: Exclude<Range, "ALL">, today: string) {
   const end = utcDate(today);
   const start = new Date(end);
   if (range === "YTD") {
@@ -54,7 +59,12 @@ export function snapshotsInRange(snapshots: Snapshot[], range: Range, today = lo
     const lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
     start.setUTCDate(Math.min(end.getUTCDate(), lastDay));
   }
-  const threshold = start.toISOString().slice(0, 10);
+  return start.toISOString().slice(0, 10);
+}
+
+export function snapshotsInRange(snapshots: Snapshot[], range: Range, today = localDate()) {
+  if (range === "ALL") return snapshots;
+  const threshold = rangeStart(range, today);
   return snapshots.filter(({ date }) => date >= threshold && date <= today);
 }
 

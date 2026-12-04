@@ -3,8 +3,11 @@
 mod auth;
 mod backup;
 mod dashboard;
+mod finance;
 mod fixture;
+mod planning;
 mod services;
+mod wealth;
 mod workspace;
 
 use auth::{Auth, ConnectionStatus};
@@ -18,8 +21,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::StateFlags;
 use workspace::{PreferenceChange, Workspace, WorkspaceStatus};
 use zeroize::Zeroizing;
@@ -31,10 +35,21 @@ struct AppState {
     auth: Result<Auth, String>,
     client: Client,
     workspace: Arc<Workspace>,
+    market: Result<wealth::pricing::MarketCache, String>,
     _instance_lock: File,
 }
 
 impl AppState {
+    fn market(&self) -> Result<&wealth::pricing::MarketCache, String> {
+        self.market.as_ref().map_err(Clone::clone)
+    }
+
+    fn prices(&self) -> wealth::pricing::Prices {
+        self.market()
+            .and_then(wealth::pricing::MarketCache::read)
+            .unwrap_or_default()
+    }
+
     fn db(&self) -> Result<rusqlite::Connection, String> {
         fixture::open(&self.data.join("synthetic.sqlite"))
     }
@@ -68,7 +83,7 @@ fn workspace_status(state: State<'_, AppState>) -> Result<WorkspaceStatus, Strin
 
 #[tauri::command]
 fn overview_load(state: State<'_, AppState>) -> Result<dashboard::OverviewData, String> {
-    dashboard::load(&state.workspace)
+    dashboard::load_with_market(&state.workspace, state.prices())
 }
 
 #[tauri::command]
@@ -85,6 +100,195 @@ fn overview_save_snapshot(
     input: dashboard::SnapshotInput,
 ) -> Result<Vec<dashboard::Snapshot>, String> {
     dashboard::save_snapshot(&state.workspace, input)
+}
+
+#[tauri::command]
+fn overview_record_balances(state: State<'_, AppState>) -> Result<dashboard::OverviewData, String> {
+    dashboard::record_balances_with_market(
+        &state.workspace,
+        chrono::Local::now().date_naive(),
+        state.prices(),
+    )
+}
+
+#[tauri::command]
+fn planning_load(state: State<'_, AppState>) -> Result<planning::PlanningData, String> {
+    planning::load(&state.workspace)
+}
+
+#[tauri::command]
+fn planning_change(
+    state: State<'_, AppState>,
+    change: planning::Change,
+) -> Result<planning::PlanningData, String> {
+    planning::change(&state.workspace, change)
+}
+
+#[tauri::command]
+fn planning_calendar(
+    state: State<'_, AppState>,
+    month: finance::amounts::Date,
+) -> Result<Vec<planning::timeline::Event>, String> {
+    planning::calendar(&state.workspace, month)
+}
+
+#[tauri::command]
+fn planning_emergency(
+    state: State<'_, AppState>,
+    months: u32,
+    expense_ids: Vec<String>,
+    include_loans: bool,
+    additional: finance::amounts::Money,
+) -> Result<planning::EmergencyResult, String> {
+    planning::emergency(
+        &state.workspace,
+        months,
+        expense_ids,
+        include_loans,
+        additional,
+    )
+}
+
+#[tauri::command]
+fn planning_estimate_purchase(
+    purchase: planning::scenarios::Purchase,
+) -> Result<planning::scenarios::PurchaseEstimate, String> {
+    purchase.estimate()
+}
+
+#[tauri::command]
+fn planning_estimate_tax(
+    draft: planning::scenarios::TaxDraft,
+) -> Result<planning::scenarios::TaxEstimate, String> {
+    draft.estimate()
+}
+
+#[tauri::command]
+fn planning_estimate_scenario(
+    state: State<'_, AppState>,
+    scenario: planning::scenarios::Scenario,
+) -> Result<planning::scenarios::ScenarioEstimate, String> {
+    planning::scenario(&state.workspace, &state.prices(), &scenario)
+}
+
+#[tauri::command]
+fn planning_inbox(app: AppHandle, state: State<'_, AppState>) -> Result<planning::Inbox, String> {
+    let inbox = planning::inbox(&state.workspace, &state.prices())?;
+    if !inbox.pending.is_empty() {
+        let count = inbox.pending.len();
+        let message = if count == 1 {
+            "You have one new planning reminder.".to_owned()
+        } else {
+            format!("You have {count} new planning reminders.")
+        };
+        if app
+            .notification()
+            .builder()
+            .title("MyFinance")
+            .body(message)
+            .show()
+            .is_ok()
+        {
+            let _ = planning::acknowledge(&state.workspace, inbox.pending.clone(), true);
+        }
+    }
+    Ok(inbox)
+}
+
+#[tauri::command]
+fn planning_dismiss_alerts(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), String> {
+    planning::acknowledge(&state.workspace, ids, false)
+}
+
+#[tauri::command]
+fn planning_open_source(url: String) -> Result<(), String> {
+    planning::funding::validate_url(&url)?;
+    opener::open(url).map_err(|_| "Windows could not open the source link.".into())
+}
+
+#[tauri::command]
+fn investment_load(state: State<'_, AppState>) -> Result<wealth::InvestmentData, String> {
+    wealth::load(&state.workspace, state.prices())
+}
+
+#[tauri::command]
+fn investment_change(
+    state: State<'_, AppState>,
+    change: wealth::Change,
+) -> Result<wealth::InvestmentData, String> {
+    wealth::change(&state.workspace, state.prices(), change)
+}
+
+#[tauri::command]
+fn investment_account_history(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<Vec<wealth::analytics::HistoryPoint>, String> {
+    wealth::history_for_account(&state.workspace, state.prices(), &account_id)
+}
+
+#[tauri::command]
+fn retirement_preview(
+    state: State<'_, AppState>,
+    account_id: String,
+    plan: wealth::retirement::Plan,
+) -> Result<Option<wealth::retirement::Projection>, String> {
+    wealth::preview_plan(&state.workspace, state.prices(), &account_id, &plan)
+}
+
+#[tauri::command]
+async fn investment_fetch_prices(
+    state: State<'_, AppState>,
+    api_key: String,
+    symbol: String,
+    benchmark: bool,
+) -> Result<wealth::pricing::FetchResult, String> {
+    let key = Zeroizing::new(api_key);
+    state
+        .market()?
+        .fetch(&state.client, &key, &symbol, benchmark)
+        .await
+}
+
+#[tauri::command]
+async fn investment_clear_cache(state: State<'_, AppState>) -> Result<(), String> {
+    state.market()?.clear().await
+}
+
+#[tauri::command]
+fn finance_load(state: State<'_, AppState>) -> Result<finance::FinanceData, String> {
+    finance::load(&state.workspace)
+}
+
+#[tauri::command]
+fn finance_change(
+    state: State<'_, AppState>,
+    change: finance::Change,
+) -> Result<finance::FinanceData, String> {
+    finance::change(&state.workspace, change)
+}
+
+#[tauri::command]
+fn paycheck_estimate(
+    profile: finance::payroll::Income,
+) -> Result<finance::payroll::Paycheck, String> {
+    profile.estimate(chrono::Local::now().date_naive())
+}
+
+#[tauri::command]
+fn debt_project(
+    loan: finance::debt::Loan,
+    extra: finance::amounts::Money,
+) -> Result<finance::debt::LoanProjection, String> {
+    finance::debt::project(&loan, chrono::Local::now().date_naive(), extra)
+}
+
+#[tauri::command]
+fn debt_compare(
+    state: State<'_, AppState>,
+    extra: finance::amounts::Money,
+) -> Result<Option<finance::debt::DebtComparison>, String> {
+    finance::compare(&state.workspace, extra)
 }
 
 #[tauri::command]
@@ -350,20 +554,43 @@ async fn market_voo(
     state: State<'_, AppState>,
     api_key: String,
 ) -> Result<services::Quote, String> {
+    if let Ok(market) = state.market() {
+        market.reserve()?;
+    }
     let result = services::voo(&state.client, &api_key).await;
     state.observe("massive_voo_previous_session", result)
 }
 
 fn main() {
-    tauri::Builder::default()
+    run(None);
+}
+
+fn run(rehearsal_data: Option<PathBuf>) {
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(
+        .plugin(tauri_plugin_notification::init());
+    let builder = if rehearsal_data.is_none() {
+        builder.plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
-        .setup(|app| {
-            let data = app.path().app_local_data_dir()?;
+    } else {
+        #[cfg(test)]
+        let builder = builder.any_thread();
+        builder
+    };
+    builder
+        .setup(move |app| {
+            let data = match rehearsal_data {
+                Some(path) => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        window.set_title("MyFinance - Synthetic verification")?;
+                    }
+                    path
+                }
+                None => app.path().app_local_data_dir()?,
+            };
             fs::create_dir_all(&data)?;
             let instance_lock = OpenOptions::new()
                 .create(true)
@@ -378,6 +605,7 @@ fn main() {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?;
             let auth = Auth::load(data.join("chatgpt.dpapi"));
+            let market = wealth::pricing::MarketCache::open(&data.join("market_cache.sqlite"));
             let workspace = Arc::new(
                 Workspace::open(&data.join("workspace.sqlite")).map_err(std::io::Error::other)?,
             );
@@ -386,6 +614,7 @@ fn main() {
                 auth,
                 client,
                 workspace,
+                market,
                 _instance_lock: instance_lock,
             });
             Ok(())
@@ -395,6 +624,28 @@ fn main() {
             overview_load,
             overview_save_layout,
             overview_save_snapshot,
+            overview_record_balances,
+            planning_load,
+            planning_change,
+            planning_calendar,
+            planning_emergency,
+            planning_estimate_purchase,
+            planning_estimate_tax,
+            planning_estimate_scenario,
+            planning_inbox,
+            planning_dismiss_alerts,
+            planning_open_source,
+            investment_load,
+            investment_change,
+            investment_account_history,
+            retirement_preview,
+            investment_fetch_prices,
+            investment_clear_cache,
+            finance_load,
+            finance_change,
+            paycheck_estimate,
+            debt_project,
+            debt_compare,
             update_preference,
             backup_create,
             backup_restore,
@@ -416,4 +667,37 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("could not start MyFinance");
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "launches the interactive Windows smoke test"]
+fn native_synthetic_rehearsal() {
+    let directory = tempfile::tempdir().unwrap();
+    seed_synthetic_workspace(&directory.path().join("workspace.sqlite"));
+    run(Some(directory.path().to_owned()));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "writes a new fixture for a separately identified Windows verification install"]
+fn export_synthetic_workspace() {
+    let destination = PathBuf::from(
+        std::env::var_os("MYFINANCE_SYNTHETIC_EXPORT").expect("set a new fixture path"),
+    );
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
+        .unwrap();
+    seed_synthetic_workspace(&destination);
+}
+
+#[cfg(test)]
+fn seed_synthetic_workspace(destination: &std::path::Path) {
+    let workspace = Workspace::open(destination).unwrap();
+    let today = chrono::Local::now().date_naive();
+    finance::tests::seed(&workspace, today);
+    wealth::tests::seed(&workspace, today);
+    planning::tests::seed(&workspace, today);
 }

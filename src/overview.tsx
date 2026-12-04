@@ -8,8 +8,16 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { BalanceChart, ChartEmpty, HistoryChart } from "./overview-charts";
+import { sources } from "./finance-data";
+import type { BalanceLine, CoreSummary } from "./finance-data";
+import { moneyDisplay } from "./finance-forms";
+import { AllocationChart, InvestmentChart } from "./wealth-charts";
+import { unitPrice } from "./wealth-data";
+import type { MarketSummary } from "./wealth-data";
+import { eventLabels } from "./planning-data";
+import type { PlanningSummary } from "./planning-data";
 import {
-  amountInput, formatAmount, formatSnapshotDate, localDate, moveWidget, netAmount, parseAmount,
+  amountInput, formatAmount, formatSnapshotDate, localDate, moveWidget, netAmount, parseAmount, rangeStart,
 } from "./overview-data";
 import type { LayoutItem, OverviewData, Size, Snapshot } from "./overview-data";
 import type { Route, View } from "./navigation";
@@ -31,19 +39,19 @@ const widgets: Record<string, Widget> = {
   "balance-sheet": { title: "Assets & Liabilities", icon: Landmark, destination: { page: "overview", view: "net-worth" } },
   portfolio: {
     title: "Investment Portfolio", icon: ChartNoAxesCombined, destination: { page: "investments", view: "portfolio" },
-    metrics: ["Portfolio value", "Last session", "All-time gains"],
+    metrics: ["Portfolio value", "Last comparable session move", "Total gain since recorded opening"],
   },
   "cash-flow": {
-    title: "Cash Flow", icon: Receipt, destination: { page: "finances", view: "allocation" },
+    title: "Cash Flow", icon: Receipt, destination: { page: "finances", view: "expenses" },
     metrics: ["Monthly net income", "Recurring obligations", "Available cash flow"],
   },
   income: {
     title: "Income & Paychecks", icon: Wallet, destination: { page: "finances", view: "income" },
-    metrics: ["Estimated annual salary", "Estimated take-home paycheck"],
+    metrics: ["Annual salary", "Take-home per regular paycheck"],
   },
   debt: {
     title: "Loans & Debt", icon: CreditCard, destination: { page: "debt" },
-    metrics: ["Outstanding balance", "Upcoming payments"],
+    metrics: ["Outstanding balance", "Due in the next 30 days"],
   },
   retirement: {
     title: "Retirement", icon: Sprout, destination: { page: "investments", view: "retirement" },
@@ -51,11 +59,11 @@ const widgets: Record<string, Widget> = {
   },
   goals: {
     title: "Savings & Goals", icon: Flag, destination: { page: "goals" },
-    description: "Savings progress will appear when a goal has recorded funding.",
+    metrics: ["Saved toward goals", "Goal targets"],
   },
   vacations: {
     title: "Vacation Savings", icon: Plane, destination: { page: "vacations" },
-    description: "Trip savings and funding targets will appear here.",
+    metrics: ["Trip savings", "Estimated trip budgets"],
   },
   commitments: {
     title: "Upcoming Commitments", icon: CalendarDays, destination: { page: "planning", view: "calendar" },
@@ -66,8 +74,7 @@ const widgets: Record<string, Widget> = {
     description: "Recorded positions and allocation will appear here.",
   },
   markets: {
-    title: "Market Watch", icon: ScanLine, destination: { page: "settings", settings: "diagnostics" },
-    description: "VOO · Quotes available through the market check.",
+    title: "Market Watch", icon: ScanLine, destination: { page: "investments", view: "portfolio" },
   },
   insights: {
     title: "AI Insights", icon: Bot, destination: { page: "assistant" },
@@ -88,6 +95,8 @@ export function Overview({ detail, privateView, navigate }: {
   const dragOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
   const [dropTarget, setDropTarget] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   const [snapshotEditor, setSnapshotEditor] = useState<Snapshot | "new">();
   const layoutBusy = useRef(false);
 
@@ -141,13 +150,24 @@ export function Overview({ detail, privateView, navigate }: {
     {error && <button className="action" onClick={refresh}>Try again</button>}
   </div>;
 
-  const latest = data.snapshots.at(-1);
+  const core = data.finances;
+  const latest = core.balance ?? data.snapshots.at(-1);
   const layout = draft ?? data.layout;
   const visible = layout.filter(({ hidden }) => !hidden);
   const rendered = draft ? layout : visible;
-  const recordAction = <button className="action" onClick={() => setSnapshotEditor("new")}>
-    <Plus size={16} /> Record snapshot
+  const manualAction = <button className="action" disabled={privateView || capturing} onClick={() => setSnapshotEditor("new")}>
+    <Plus size={16} /> {core.balance ? "Enter manual snapshot" : "Record snapshot"}
   </button>;
+  async function capture() {
+    setCapturing(true);
+    setRecorded(false);
+    setError(undefined);
+    try { setData(await invoke<OverviewData>("overview_record_balances")); setRecorded(true); }
+    catch (failure) { setError(displayError(failure)); }
+    finally { setCapturing(false); }
+  }
+  const recordAction = core.balance ? <button className="action" disabled={capturing || privateView || recorded}
+    onClick={() => void capture()}><Plus size={16} /> {capturing ? "Saving…" : recorded ? "Today's snapshot saved" : "Save today's snapshot"}</button> : manualAction;
 
   return (
     <div className="overview-content">
@@ -158,32 +178,42 @@ export function Overview({ detail, privateView, navigate }: {
             <button className="surface-link" onClick={() => navigate({ page: "overview" })}>
               <ArrowLeft size={16} /> Back to Overview
             </button>
-            {recordAction}
+            <div className="actions"><button className="action" onClick={() => navigate({ page: "planning", view: "simulator" })}>Project net worth</button>
+              {core.balance && manualAction}{recordAction}</div>
           </div>
           <div className="dashboard-grid">
             <WidgetCard item={{ id: "net-worth", size: "wide", hidden: false }} headingLink={false}
               navigate={navigate}>
-              <NetWorthHeadline latest={latest} privateView={privateView} />
+              <NetWorthHeadline latest={latest} fromRecords={!!core.balance} privateView={privateView} />
+              <NetWorthChanges current={latest} history={data.snapshots} privateView={privateView} />
               <HistoryChart snapshots={data.snapshots} privateView={privateView} />
             </WidgetCard>
             <WidgetCard item={{ id: "balance-sheet", size: "small", hidden: false }} headingLink={false}
               navigate={navigate}>
               <BalanceChart snapshot={latest} privateView={privateView} />
             </WidgetCard>
+            {core.balance && <>
+              <BalanceList title="Recorded assets" rows={core.balance.assets} privateView={privateView}
+                edit={() => navigate({ page: "finances", view: "accounts" })} link="Manage assets" />
+              <BalanceList title="Recorded liabilities" rows={core.balance.liabilities} privateView={privateView}
+                edit={() => navigate({ page: "debt" })} link="Manage loans" />
+              {core.balance.excludedAccounts > 0 && <p className="widget-full">{core.balance.excludedAccounts} {core.balance.excludedAccounts === 1 ? "account is" : "accounts are"} excluded from the USD total because a current USD valuation is unavailable.</p>}
+            </>}
             <section className="surface dashboard-card widget-full">
               <h2>Recorded snapshots</h2>
               {data.snapshots.length === 0 ? <p>No dated balances have been recorded.</p> : (
                 <div className="snapshot-table" tabIndex={0} aria-label="Snapshot table">
                   <table>
                     <thead><tr><th scope="col">Date</th><th scope="col">Assets</th><th scope="col">Liabilities</th>
-                      <th scope="col">Net worth</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                      <th scope="col">Net worth</th><th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                     <tbody>{[...data.snapshots].reverse().map((item) => (
                       <tr key={item.date}>
                         <th scope="row">{formatSnapshotDate(item.date)}</th>
                         <td>{privateView ? "••••" : formatAmount(item.assetsMinor)}</td>
                         <td>{privateView ? "••••" : formatAmount(item.liabilitiesMinor)}</td>
                         <td>{privateView ? "••••" : formatAmount(netAmount(item))}</td>
-                        <td>{!privateView && <button className="table-action"
+                        <td>{item.fromRecords ? (item.estimated ? "Includes estimates" : "Recorded balances") : "Manual snapshot"}</td>
+                        <td>{!privateView && !item.fromRecords && <button className="table-action"
                           aria-label={"Edit snapshot for " + formatSnapshotDate(item.date)}
                           onClick={() => setSnapshotEditor(item)}>Edit</button>}</td>
                       </tr>
@@ -198,7 +228,7 @@ export function Overview({ detail, privateView, navigate }: {
         <>
           <div className="overview-toolbar">
             <div className="overview-context">
-              {draft ? "Reorder, resize, or hide widgets." : latest
+              {draft ? "Reorder, resize, or hide widgets." : core.balance ? "Using recorded account and loan balances" : latest
                 ? "Last snapshot · " + formatSnapshotDate(latest.date)
                 : "No financial snapshots recorded"}
             </div>
@@ -253,7 +283,7 @@ export function Overview({ detail, privateView, navigate }: {
               </div>;
               return <WidgetCard item={item} key={item.id} headingLink={!draft} navigate={navigate} editor={editor}
                 dropTarget={!!draft && dropTarget === item.id}>
-                {!item.hidden && <WidgetBody id={item.id} snapshot={latest} snapshots={data.snapshots}
+                {!item.hidden && <WidgetBody id={item.id} snapshot={latest} snapshots={data.snapshots} core={core} market={data.market} planning={data.planning}
                   privateView={privateView} />}
               </WidgetCard>;
             })}
@@ -293,22 +323,26 @@ function WidgetCard({ item, headingLink, navigate, editor, dropTarget = false, c
   );
 }
 
-function NetWorthHeadline({ latest, privateView }: { latest?: Snapshot; privateView: boolean }) {
+function NetWorthHeadline({ latest, privateView, fromRecords }: { latest?: Snapshot; privateView: boolean; fromRecords: boolean }) {
   return <div className="net-worth-headline">
     <strong>{privateView ? "••••" : latest ? formatAmount(netAmount(latest)) : "—"}</strong>
-    {latest ? <span>As of {formatSnapshotDate(latest.date)}</span> : <span>Assets minus liabilities</span>}
+    {latest ? <span>{fromRecords ? "Recorded balances" : "Last snapshot"} · {formatSnapshotDate(latest.date)}
+      {latest.estimated ? " · Includes estimates" : ""}</span> : <span>Assets minus liabilities</span>}
   </div>;
 }
 
-function WidgetBody({ id, snapshot, snapshots, privateView }: {
+function WidgetBody({ id, snapshot, snapshots, privateView, core, market, planning }: {
   id: string;
   snapshot?: Snapshot;
   snapshots: Snapshot[];
   privateView: boolean;
+  core: CoreSummary;
+  market: MarketSummary;
+  planning: PlanningSummary;
 }) {
   const widget = widgets[id];
   if (id === "net-worth") return <>
-    <NetWorthHeadline latest={snapshot} privateView={privateView} />
+    <NetWorthHeadline latest={snapshot} privateView={privateView} fromRecords={!!core.balance} />
     <HistoryChart snapshots={snapshots} privateView={privateView} />
   </>;
   if (id === "balance-sheet") return <>
@@ -316,12 +350,70 @@ function WidgetBody({ id, snapshot, snapshots, privateView }: {
     {!snapshot && <dl className="widget-metrics"><div><dt>Total assets</dt><dd>—</dd></div>
       <div><dt>Total liabilities</dt><dd>—</dd></div></dl>}
   </>;
+  const pay = core.paycheck;
+  const values = id === "income" ? [core.annualSalary, pay?.effectiveTakeHome]
+    : id === "debt" ? [core.outstandingDebt, core.upcomingLoanPayments]
+    : id === "cash-flow" ? [pay?.monthlyTakeHome, pay || core.monthlyObligations !== "0" ? core.monthlyObligations : null, core.cashFlow]
+    : id === "retirement" ? [core.retirementBalance, market.retirementProjection]
+    : id === "goals" ? [planning.goalSaved, planning.goalTarget]
+    : id === "vacations" ? [planning.tripSaved, planning.tripBudget]
+    : id === "portfolio" ? [market.portfolio.value, market.portfolio.sessionMove, market.portfolio.totalGain] : [];
+  if (id === "commitments") {
+    const commitments = planning.upcoming.filter((event) => event.kind !== "paycheck");
+    return commitments.length ? <ul className="dashboard-commitments">
+      {commitments.slice(0, 4).map(({ id, name, kind, date, amount }) => <li key={id}>
+        <span>{name}<small>{formatSnapshotDate(date)} · {eventLabels[kind]}</small></span>
+        {amount !== null && <strong>{moneyDisplay(amount, privateView)}</strong>}
+      </li>)}
+    </ul> : <p>No commitments in the next 30 days.</p>;
+  }
+  if (id === "holdings" && market.portfolio.allocation.length) return <>
+    <AllocationChart values={market.portfolio.allocation} privateView={privateView} />
+    {market.portfolio.unpriced > 0 && <p>Allocation uses priced holdings and cash.</p>}
+  </>;
+  if (id === "markets") return market.watch.length ? <ul className="dashboard-commitments">
+    {market.watch.slice(0, 5).map(({ symbol, quote }) => <li key={symbol}>
+      <span>{symbol}<small>{quote ? `${formatSnapshotDate(quote.date)} · ${quote.retrievedAt ? "EOD" : "Manual"}${quote.stale ? " · Stale" : ""}` : "No price"}</small></span>
+      <strong>{unitPrice(quote?.price, privateView)}</strong>
+    </li>)}
+  </ul> : <p>No symbols on the watchlist.</p>;
   return <>
-    {widget.metrics && <dl className="widget-metrics">{widget.metrics.map((metric) =>
-      <div key={metric}><dt>{metric}</dt><dd aria-label="Unavailable">—</dd></div>)}</dl>}
-    {id === "portfolio" && <ChartEmpty>Performance history will follow recorded holdings</ChartEmpty>}
+    {widget.metrics && <dl className="widget-metrics">{widget.metrics.map((metric, index) =>
+      <div key={metric}><dt>{metric}</dt><dd aria-label={values[index] == null ? "Unavailable" : undefined}>{moneyDisplay(values[index], privateView)}</dd></div>)}</dl>}
+    {id === "income" && pay && <p>{pay.usedActualTakeHome ? "Take-home override in use" : "Estimated paycheck"}</p>}
+    {id === "cash-flow" && pay?.stateAmountMissing && <p>Estimate before state withholding.</p>}
+    {id === "cash-flow" && planning.plannedMonthly !== "0" && <p>After planned goal and trip funding: {moneyDisplay(planning.cashAfterFunding, privateView)} per month.</p>}
+    {id === "goals" && planning.goalCount === 0 && <p>No savings goals yet.</p>}
+    {id === "vacations" && planning.tripCount === 0 && <p>No vacation plans yet.</p>}
+    {id === "vacations" && planning.unfundedTrips > 0 && <p>Some trips need a dated USD exchange rate.</p>}
+    {id === "portfolio" && (market.history.length ? <InvestmentChart history={market.history} privateView={privateView} compactView />
+      : <ChartEmpty>Record activity and dated prices to view portfolio history</ChartEmpty>)}
+    {id === "portfolio" && market.portfolio.unpriced > 0 && <p>Some holdings need a price to calculate the portfolio total.</p>}
+    {id === "retirement" && market.retirementProjection !== null && <p>Hypothetical moderate scenario for saved plans with a common retirement timeline.</p>}
     {widget.description && <p className="widget-description">{widget.description}</p>}
   </>;
+}
+
+function NetWorthChanges({ current, history, privateView }: { current?: Snapshot; history: Snapshot[]; privateView: boolean }) {
+  if (!current || privateView) return null;
+  return <div className="net-worth-changes">{(["1M", "1Y"] as const).map((range) => {
+    const date = rangeStart(range, current.date);
+    const previous = history.filter((point) => point.date <= date).at(-1);
+    const change = previous && netAmount(current) - netAmount(previous);
+    return <span key={range}>{range === "1M" ? "One-month change" : "One-year change"} <strong>
+      {change === undefined ? "—" : `${change > 0n ? "+" : ""}${formatAmount(change)}`}</strong></span>;
+  })}</div>;
+}
+
+function BalanceList({ title, rows, privateView, edit, link }: {
+  title: string; rows: BalanceLine[]; privateView: boolean; edit: () => void; link: string;
+}) {
+  return <section className="surface dashboard-card widget-medium">
+    <div className="finance-toolbar"><h2>{title}</h2><button className="surface-link" onClick={edit}>{link}</button></div>
+    {rows.length ? <ul className="dashboard-commitments">{rows.map((row, index) => <li key={`${row.name}-${index}`}>
+      <span>{row.name}<small>{sources[row.provenance]} · {formatSnapshotDate(row.date)}</small></span>
+      <strong>{moneyDisplay(row.amount, privateView)}</strong></li>)}</ul> : <p>No balances recorded.</p>}
+  </section>;
 }
 
 function SnapshotEditor({ snapshot, close, onSaved }: {

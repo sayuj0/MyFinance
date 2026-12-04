@@ -1,0 +1,24 @@
+.investment-allocation { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: center; }
+.allocation-ring { display: grid; place-items: center; position: relative; }
+.allocation-ring svg { width: 126px; max-width: 100%; }
+.allocation-ring > span { position: absolute; max-width: 65%; text-align: center; line-height: 1.3; color: #d6dcf2; overflow-wrap: anywhere; pointer-events: none; }
+.allocation-legend { list-style: none; padding: 0; margin: 0; max-height: 252px; overflow: auto; }
+.allocation-legend button { display: grid; grid-template-columns: 8px minmax(30px, 1fr) auto; align-items: center; gap: 4px 8px;
+  width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 7px; }
+.allocation-legend button:hover { background: #1d2231; }
+.allocation-legend button[aria-pressed="true"] { background: #23283b; border-color: #393f61; }
+.allocation-legend i { height: 7px; width: 7px; border-radius: 50%; }
+.allocation-legend small { grid-column: 2 / -1; color: var(--muted); }
+.allocation-legend span { overflow-wrap: anywhere; }
+.investment-chart { display: grid; gap: 10px; }
+.investment-chart .chart-plot { min-height: 124px; }
+.investment-chart .chart-ranges { flex-wrap: wrap; }
+.benchmark-line { stroke: #efbb8a; stroke-width: 1.75; stroke-dasharray: 5 4; fill: none; }
+.benchmark-point { fill: #efbb8a; }
+.investment-chart .trend-readout { flex-wrap: wrap; }
+.finance-table td small, .finance-table th small { display: block; color: var(--muted); margin-top: 2px; }
+.wealth-exposure-source { overflow-wrap: anywhere; }
+.wealth-clear { justify-self: start; }
+.projection-rows { max-height: 300px; }
+.finance-fields textarea { resize: vertical; font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: #10131b; color: inherit; width: 100%; }
+@media(max-width: 650px) { .investment-allocation { grid-template-columns: 90px minmax(0, 1fr); } }
