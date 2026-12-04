@@ -1,27 +1,30 @@
-# MyFinance Phase 0
+# MyFinance
 
-A standalone Windows desktop proof of concept for MyFinance. It uses a disposable synthetic fixture to verify the local calculation and approval workflow, Sign in with ChatGPT, and the Massive VOO endpoint.
+MyFinance is a local Windows desktop application for personal financial planning. Phase 1 provides the dark desktop shell, local SQLite foundation, saved model preferences, and encrypted backup and restore.
 
-## Build and launch
+## Install and launch
 
-From the repository root, load the workspace-local Node 24 and MSVC Rust toolchain, build the embedded frontend, and compile the executable.
+Run the x64 setup executable under `src-tauri/target/release/bundle/nsis`. Setup installs for the current Windows user and provides Start menu and desktop shortcuts. The installer carries the Evergreen WebView2 offline package. MyFinance launches directly from its own executable.
+
+## Workspace and settings
+
+- Use the sidebar or **Ctrl+K** to navigate. Finances, Investments, and Planning each have internal tabs. The **Net Worth** widget opens its detail view. The toolbar bell opens Notifications.
+- The compact sidebar preference, financial privacy switch, and model preference persist across launches.
+- **Settings → AI & models** starts with **GPT-6 Luna**. Choose another preferred model or refresh the list from your connected ChatGPT account.
+- **Settings → Backup & restore** creates or opens a passphrase-protected `.mfbackup` archive. Restore validates the archive and saves an encrypted recovery copy before replacing current workspace data. Keep your passphrase with your recovery records.
+- **Settings → Diagnostics** contains the Phase 0 ChatGPT, synthetic fixture, and VOO checks. Diagnostic records and credentials stay outside workspace archives.
+
+The workspace database and recovery copies use `%LOCALAPPDATA%\com.myfinance.desktop`. The Phase 0 prototype has its own directory and ChatGPT registration. Connect ChatGPT again if you want to run the diagnostics in this installation.
+
+## Build and test
 
 ```powershell
 . .\scripts\use-toolchain.ps1
 npm.cmd ci
 npm.cmd run build
-cargo build --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml
+cargo fetch --locked --manifest-path .\src-tauri\Cargo.toml
+cargo test --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml
+npm.cmd run tauri -- build --ci --bundles nsis
 ```
 
-For a clean checkout, run `cargo fetch --locked --manifest-path .\src-tauri\Cargo.toml` once with network access before using the offline build command. The build output is `src-tauri/target/release/myfinance-phase0.exe`. Launch the executable directly. Windows WebView2 provides the rendering runtime. The prototype is a portable executable.
-
-## Live checks
-
-1. Select **Continue with ChatGPT** and approve plan usage in your default browser. Use **Manage usage** to check that the app cannot use credits after the plan limit.
-2. From the model list, run **Test inference**, **Test read-only tool**, **Test salary proposal**, and **Test web research**. The read-only test sends the synthetic net worth. Review the salary proposal, approve it in the fixture panel, then undo it.
-3. To verify persistence, close and reopen the app. Discover models using the saved connection, select **Test renewal**, and sign out after testing. The app reports whether remote revocation was confirmed.
-4. Enter your own Massive Stocks Basic API key in the app and select **Fetch VOO close**. The key is used for the current request. A successful response reports the close, session date, and retrieval time.
-
-The fixture database and redacted check results are stored under `%LOCALAPPDATA%\com.myfinance.phasezero`. Credentials use a separate Windows-protected record. Use only synthetic data with this prototype.
-
-See [TESTING.md](TESTING.md) for expected results and [PROGRESS.md](PROGRESS.md) for observed results.
+See [TESTING.md](TESTING.md) for test coverage and [PROGRESS.md](PROGRESS.md) for observed results.

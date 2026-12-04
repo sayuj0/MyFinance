@@ -7,5 +7,6 @@
 /.env.*
 *.sqlite*
 *.dpapi
+*.mfbackup
 *.log
 /test-results/

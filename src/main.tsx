@@ -1,298 +1,364 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  ArrowLeft, ArrowRight, Bell, Bot, ChartNoAxesCombined, CircleDollarSign, Eye,
+  EyeOff, PanelLeftClose, PanelLeftOpen, Search, X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/inter";
+import {
+  destinations, hasTabs, navigation, pageTabs, primaryNavigation,
+  standaloneDescriptions, utilityNavigation,
+} from "./navigation";
+import type { Route, TabId, TabRoute, View } from "./navigation";
+import { Settings } from "./settings";
+import type { SettingsTab } from "./settings";
+import { DEFAULT_MODEL, displayError, modelName } from "./workspace";
+import type { Connection, PreferenceChange, WorkspaceStatus } from "./workspace";
 import "./style.css";
 
-type Summary = {
-  salaryCents: number;
-  takeHomeCents: number;
-  netWorthCents: number;
-  revision: number;
-  changes: number;
-  canUndo: boolean;
-};
-type Proposal = {
-  id: number;
-  previousSalaryCents: number;
-  proposedSalaryCents: number;
-  previousTakeHomeCents: number;
-  proposedTakeHomeCents: number;
-};
-type Connection = { signedIn: boolean; planEnabled: boolean };
-type Model = { slug: string; display_name: string };
-type Citation = { title: string; url: string };
-type Quote = { ticker: string; close: string; sessionDate: string; retrievedAt: string };
-type Result = { kind: "success" | "error" | "progress"; message: string };
-type Panel = "fixture" | "chat" | "market";
-
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const reportTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-const formatMoney = (cents: number) => money.format(cents / 100);
-const errorText = (error: unknown) =>
-  typeof error === "string" ? error : "The operation failed. Try again.";
-
-function Status({ result }: { result?: Result }) {
-  return (
-    <div aria-live="polite" role="status">
-      {result && <p className={"status " + result.kind}>{result.message}</p>}
-    </div>
-  );
-}
-
-function Stat({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="stat">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
+type NavigationOptions = { view?: View; settings?: SettingsTab };
+type Navigate = (route: Route, options?: NavigationOptions) => void;
 
 function App() {
-  const [summary, setSummary] = useState<Summary>();
-  const [proposal, setProposal] = useState<Proposal>();
-  const [connection, setConnection] = useState<Connection>();
-  const [models, setModels] = useState<Model[]>([]);
-  const [model, setModel] = useState("");
-  const [planOnly, setPlanOnly] = useState(false);
-  const [citations, setCitations] = useState<Citation[]>([]);
-  const [quote, setQuote] = useState<Quote>();
-  const [pending, setPending] = useState(false);
-  const [results, setResults] = useState<Partial<Record<Panel, Result>>>({});
-  const marketKey = useRef<HTMLInputElement>(null);
-
-  function status(panel: Panel, result: Result) {
-    setResults((previous) => ({ ...previous, [panel]: result }));
-  }
+  const [route, setRoute] = useState<Route>("overview");
+  const [view, setView] = useState<View>();
+  const [tab, setTab] = useState<SettingsTab>("workspace");
+  const [status, setStatus] = useState<WorkspaceStatus>();
+  const [connection, setConnection] = useState<Connection>({ planEnabled: false, signedIn: false });
+  const [assistant, setAssistant] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [error, setError] = useState<string>();
+  const saving = useRef(false);
+  const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    void invoke<Summary>("fixture_summary").then(setSummary, (error) =>
-      status("fixture", { kind: "error", message: errorText(error) }),
-    );
-    void invoke<Connection>("chatgpt_status").then(setConnection, (error) =>
-      status("chat", { kind: "error", message: errorText(error) }),
-    );
+    void invoke<WorkspaceStatus>("workspace_status").then(setStatus, (failure) => setError(displayError(failure)));
+    void invoke<Connection>("chatgpt_status").then(setConnection, () => {});
   }, []);
 
-  async function run(panel: Panel, message: string, operation: () => Promise<string>) {
-    setPending(true);
-    status(panel, { kind: "progress", message });
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (!document.querySelector("dialog[open]")) setPalette(true);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  function navigate(next: Route, options?: NavigationOptions) {
+    setRoute(next);
+    setView(options?.view);
+    if (options?.settings) setTab(options.settings);
+    main.current?.scrollTo({ top: 0 });
+  }
+
+  async function update(change: PreferenceChange) {
+    if (saving.current) return;
+    saving.current = true;
+    setError(undefined);
     try {
-      status(panel, { kind: "success", message: await operation() });
-    } catch (error) {
-      status(panel, { kind: "error", message: errorText(error) });
+      const changed = await invoke<WorkspaceStatus>("update_preference", { change });
+      setStatus(changed);
+    } catch (failure) {
+      setError(displayError(failure));
     } finally {
-      setPending(false);
+      saving.current = false;
     }
   }
 
-  async function discover(renew: boolean) {
-    const discovered = await invoke<Model[]>("chatgpt_models", { renew });
-    setModels(discovered);
-    setModel((current) => discovered.some(({ slug }) => slug === current) ? current : discovered[0].slug);
-    return discovered.length;
-  }
+  const selected = navigation.find((item) => item.id === route) ?? navigation[0];
+  const netWorthDetail = route === "overview" && view === "net-worth";
+  const activeTab = hasTabs(route) ? pageTabs[route].find(({ id }) => id === view) ?? pageTabs[route][0] : undefined;
+  const detailLabel = netWorthDetail ? "Net Worth Analysis" : activeTab?.label;
+  const preferences = status?.preferences;
+  const compact = preferences?.compactNavigation ?? false;
+  const privacy = preferences?.privacyMode ?? false;
+  const model = modelName(preferences?.preferredModel ?? DEFAULT_MODEL);
 
-  function connect() {
-    setPlanOnly(false);
-    void run("chat", "Complete ChatGPT authorization in your default browser.", async () => {
-      const connected = await invoke<Connection>("chatgpt_connect");
-      setConnection(connected);
-      if (!connected.planEnabled) return "Signed in. Enable ChatGPT plan usage to run the AI checks.";
-      const count = await discover(false);
-      return "ChatGPT plan usage is connected. Discovered " + count + " selectable models.";
-    });
-  }
-
-  function refresh(renew: boolean) {
-    void run("chat", renew ? "Testing token renewal…" : "Loading account models…", async () => {
-      const count = await discover(renew);
-      return (renew ? "Renewal succeeded. " : "") + "Discovered " + count + " selectable models.";
-    });
-  }
-
-  function disconnect() {
-    void run("chat", "Signing out…", async () => {
-      const message = await invoke<string>("chatgpt_disconnect");
-      setConnection(await invoke<Connection>("chatgpt_status"));
-      setModels([]);
-      setModel("");
-      setPlanOnly(false);
-      setCitations([]);
-      return message;
-    });
-  }
-
-  function propose(command: "fixture_propose" | "chatgpt_propose_salary") {
-    const remote = command === "chatgpt_propose_salary";
-    void run(remote ? "chat" : "fixture", "Preparing a synthetic salary proposal…", async () => {
-      setProposal(await invoke<Proposal>(command, remote ? { model } : undefined));
-      return "Proposal ready. Review the change in Synthetic fixture.";
-    });
-  }
-
-  function approve() {
-    if (!proposal) return;
-    const proposalId = proposal.id;
-    void run("fixture", "Applying the approved synthetic change…", async () => {
-      setSummary(await invoke<Summary>("fixture_approve", { proposalId }));
-      setProposal(undefined);
-      return "Salary updated and recorded in the audit log.";
-    });
-  }
-
-  function undo() {
-    void run("fixture", "Reversing the last approval…", async () => {
-      setSummary(await invoke<Summary>("fixture_undo"));
-      setProposal(undefined);
-      return "Previous salary restored. The audit log records the reversal.";
-    });
-  }
-
-  function fetchQuote(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const apiKey = marketKey.current?.value ?? "";
-    if (marketKey.current) marketKey.current.value = "";
-    setQuote(undefined);
-    void run("market", "Requesting VOO’s previous trading session…", async () => {
-      setQuote(await invoke<Quote>("market_voo", { apiKey }));
-      return "Massive returned a valid previous-session bar.";
-    });
-  }
-
-  const canRun = Boolean(model && connection?.planEnabled && planOnly && !pending);
   return (
-    <main aria-busy={pending}>
-      <header className="page-title">
-        <h1>MyFinance <span>Phase 0</span></h1>
-        <p>Windows desktop integration proof</p>
-      </header>
-
-      <section className="card fixture" aria-labelledby="fixture-title">
-        <div className="section-title">
-          <h2 id="fixture-title">Synthetic fixture</h2>
-          <p>Paycheck example uses 78% of gross over 26 payments.</p>
-        </div>
-        {summary && (
-          <dl className="stats">
-            <Stat label="Annual salary">{formatMoney(summary.salaryCents)}</Stat>
-            <Stat label="Illustrative take-home">{formatMoney(summary.takeHomeCents)}</Stat>
-            <Stat label="Net worth">{formatMoney(summary.netWorthCents)}</Stat>
-            <Stat label="Audit entries">{summary.changes}</Stat>
-          </dl>
-        )}
-        <div className="actions">
-          <button onClick={() => propose("fixture_propose")} disabled={pending || !summary}>
-            Propose $105,000 locally
+    <div className={"desktop" + (compact ? " compact" : "")}>
+      <aside className="sidebar" aria-label="MyFinance navigation">
+        <div className="brand-row">
+          <button className="brand" onClick={() => navigate("overview")} aria-label="MyFinance overview">
+            <span className="brand-icon"><ChartNoAxesCombined size={19} strokeWidth={2.25} /></span>
+            <span className="brand-text">MyFinance</span>
           </button>
-          <button onClick={undo} disabled={pending || !summary?.canUndo}>Undo last approval</button>
+          <button className="icon-button sidebar-collapse" title={compact ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} disabled={!status}
+            onClick={() => void update({ kind: "compactNavigation", value: !compact })}>
+            {compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
         </div>
-        {proposal && (
-          <div className="proposal">
-            <h3>Review salary proposal</h3>
-            <dl>
-              <div><dt>Annual salary</dt><dd>{formatMoney(proposal.previousSalaryCents)} → {formatMoney(proposal.proposedSalaryCents)}</dd></div>
-              <div><dt>Illustrative take-home</dt><dd>{formatMoney(proposal.previousTakeHomeCents)} → {formatMoney(proposal.proposedTakeHomeCents)}</dd></div>
-            </dl>
-            <div className="actions">
-              <button className="primary" disabled={pending} onClick={approve}>Approve synthetic change</button>
-              <button disabled={pending} onClick={() => setProposal(undefined)}>Dismiss</button>
-            </div>
-          </div>
-        )}
-        <Status result={results.fixture} />
-      </section>
+        <SidebarLinks items={primaryNavigation} route={route} navigate={navigate} label="Workspace" />
+        <SidebarLinks items={utilityNavigation} route={route} navigate={navigate} label="Tools" bottom />
+      </aside>
 
-      <div className="integrations">
-        <section className="card" aria-labelledby="ai-title">
-          <div className="section-title">
-            <h2 id="ai-title">ChatGPT plan</h2>
-            <p>
-              {connection?.planEnabled ? "Plan usage authorized" :
-                connection?.signedIn ? "Signed in · Plan usage needs consent" : "Disconnected"}
-            </p>
+      <div className="desk-content">
+        <header className="topbar">
+          <div className="crumb">
+            {detailLabel && <><span>{selected.label}</span><span aria-hidden="true">/</span></>}
+            <strong>{detailLabel ?? selected.label}</strong>
           </div>
-          <div className="actions">
-            <button className="primary" disabled={pending} onClick={connect}>
-              {connection?.signedIn ? "Reconnect ChatGPT" : "Continue with ChatGPT"}
+          <div className="top-actions">
+            <button className="command-launch" onClick={() => setPalette(true)} aria-label="Open command palette">
+              <Search size={16} /><span>Find a page</span><kbd>Ctrl K</kbd>
             </button>
-            <button disabled={pending} onClick={() => void run("chat", "Opening usage settings…", async () => {
-              await invoke("open_usage");
-              return "Manage app limits and credit use in ChatGPT settings.";
-            })}>Manage usage</button>
-            <button disabled={pending || !connection?.signedIn} onClick={disconnect}>Sign out</button>
+            <button className="icon-button privacy-toggle" title={privacy ? "Show amounts" : "Hide amounts"}
+              aria-label={privacy ? "Show amounts" : "Hide amounts"} aria-pressed={privacy} disabled={!status}
+              onClick={() => void update({ kind: "privacyMode", value: !privacy })}>
+              {privacy ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+            <button className="icon-button" aria-label="Toggle assistant drawer" title="Assistant drawer"
+              aria-pressed={assistant} onClick={() => setAssistant((open) => !open)}>
+              <Bot size={18} />
+            </button>
+            <NotificationCenter />
           </div>
-          {connection?.planEnabled && (
-            <>
-              <div className="actions model-actions">
-                <button disabled={pending} onClick={() => refresh(false)}>Discover models</button>
-                <button disabled={pending} onClick={() => refresh(true)}>Test renewal</button>
-              </div>
-              <label className="field">
-                Model
-                <select disabled={pending || !models.length} value={model} onChange={(event) => setModel(event.target.value)}>
-                  {!models.length && <option value="">Discover available models</option>}
-                  {models.map(({ slug, display_name }) => <option key={slug} value={slug}>{display_name}</option>)}
-                </select>
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={planOnly} disabled={pending} onChange={(event) => setPlanOnly(event.target.checked)} />
-                I confirmed credit use after the plan limit is off in Manage usage.
-              </label>
-              <p className="help">AI checks send a test prompt. The read-only check also sends the fixture’s synthetic net worth.</p>
-              <div className="actions">
-                <button disabled={!canRun} onClick={() => void run("chat", "Streaming the inference test…", async () =>
-                  "Received: " + await invoke<string>("chatgpt_inference", { model }),
-                )}>Test inference</button>
-                <button disabled={!canRun} onClick={() => void run("chat", "Testing the read-only function…", async () =>
-                  "Read-only round trip returned " + formatMoney(await invoke<number>("chatgpt_read_fixture", { model })),
-                )}>Test read-only tool</button>
-                <button disabled={!canRun} onClick={() => propose("chatgpt_propose_salary")}>Test salary proposal</button>
-                <button disabled={!canRun} onClick={() => void run("chat", "Searching for the public Vanguard fund profile…", async () => {
-                  setCitations([]);
-                  setCitations(await invoke<Citation[]>("chatgpt_research", { model }));
-                  return "Web search returned a cited Vanguard source.";
-                })}>Test web research</button>
-              </div>
-              {citations.length > 0 && (
-                <ul className="citations">
-                  {citations.map(({ url, title }) => <li key={url}><button disabled={pending} onClick={() =>
-                    void run("chat", "Opening the cited page…", async () => {
-                      await invoke("open_vanguard_source", { url });
-                      return "Opened the cited Vanguard page in your browser.";
-                    })
-                  }>{title} ↗</button></li>)}
-                </ul>
-              )}
-            </>
-          )}
-          <Status result={results.chat} />
-        </section>
+        </header>
 
-        <section className="card market" aria-labelledby="market-title">
-          <div className="section-title">
-            <h2 id="market-title">VOO market data</h2>
-            <p>Massive · Previous trading session</p>
-          </div>
-          <form onSubmit={fetchQuote}>
-            <label className="field">Massive API key
-              <input ref={marketKey} type="password" autoComplete="off" spellCheck={false} maxLength={256} disabled={pending} />
-            </label>
-            <p className="help">The key is used for this request and cleared from the form.</p>
-            <button className="primary" disabled={pending} type="submit">Fetch VOO close</button>
-          </form>
-          {quote && (
-            <dl className="stats quote">
-              <Stat label={quote.ticker + " close"}>USD {quote.close}</Stat>
-              <Stat label="Trading session">{quote.sessionDate}</Stat>
-              <Stat label="Retrieved">{reportTime.format(new Date(quote.retrievedAt))}</Stat>
-            </dl>
+        <div className="body-frame">
+          <main className="page" ref={main}>
+            <header className="page-heading">
+              <h1>{netWorthDetail ? "Net Worth Analysis" : selected.label}</h1>
+              {route === "settings" && <p>Manage your workspace, model preference, and backups.</p>}
+            </header>
+            {error && <p className="feedback dangerous" role="alert">{error}</p>}
+            {!status && !error && <p className="work-status" role="status">Opening workspace…</p>}
+            {route === "overview" && status && (netWorthDetail
+              ? <NetWorthAnalysis back={() => navigate("overview")} />
+              : <Overview openNetWorth={() => navigate("overview", { view: "net-worth" })} />)}
+            {hasTabs(route) && activeTab && (
+              <PageTabs route={route} label={selected.label} active={activeTab.id}
+                select={(id) => navigate(route, { view: id })} />
+            )}
+            {route === "settings" && status &&
+              <Settings tab={tab} onTab={setTab} workspace={status} update={update} onRestore={setStatus}
+                connection={connection} onConnection={setConnection} />}
+            {route === "assistant" && <AssistantCard model={model} connected={connection.planEnabled} navigate={navigate} />}
+            {(route === "debt" || route === "goals" || route === "vacations") && (
+              <section className="surface empty-view" aria-label={selected.label + " status"}>
+                <span className="tile-icon"><selected.icon size={20} /></span>
+                <h2>Section in development</h2>
+                <p>{standaloneDescriptions[route]}</p>
+              </section>
+            )}
+          </main>
+
+          {assistant && (
+            <aside className="assistant-drawer" aria-labelledby="drawer-title">
+              <div className="drawer-heading">
+                <h2 id="drawer-title"><Bot size={19} /> Assistant</h2>
+                <button className="icon-button" aria-label="Close assistant" onClick={() => setAssistant(false)}><X size={18} /></button>
+              </div>
+              <AssistantCard model={model} connected={connection.planEnabled} navigate={navigate} />
+            </aside>
           )}
-          <Status result={results.market} />
+        </div>
+      </div>
+      {palette && <CommandPalette close={() => setPalette(false)} navigate={navigate} />}
+    </div>
+  );
+}
+
+function SidebarLinks({ items, route, navigate, label, bottom = false }: {
+  items: readonly typeof navigation[number][];
+  route: Route;
+  navigate: Navigate;
+  label: string;
+  bottom?: boolean;
+}) {
+  return (
+    <nav className={"nav-list" + (bottom ? " nav-bottom" : "")} aria-label={label}>
+      {items.map(({ id, label, icon: Icon }) => (
+        <button key={id} className="nav-button" title={label} aria-label={label}
+          aria-current={route === id ? "page" : undefined} onClick={() => navigate(id)}>
+          <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function PageTabs({ route, label, active, select }: {
+  route: TabRoute;
+  label: string;
+  active: TabId;
+  select: (tab: TabId) => void;
+}) {
+  const tabs = pageTabs[route];
+  const panel = tabs.find(({ id }) => id === active) ?? tabs[0];
+  function move(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight": next = (index + 1) % tabs.length; break;
+      case "ArrowLeft": next = (index - 1 + tabs.length) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    select(tabs[next].id);
+    (event.currentTarget.parentElement?.children[next] as HTMLButtonElement | undefined)?.focus();
+  }
+  return (
+    <>
+      <div className="settings-navigation page-tabs" role="tablist" aria-label={label + " views"}>
+        {tabs.map(({ id, label }, index) =>
+          <button key={id} id={"view-" + id} role="tab" aria-selected={panel.id === id}
+            aria-controls={route + "-panel"} tabIndex={panel.id === id ? 0 : -1}
+            onClick={() => select(id)} onKeyDown={(event) => move(event, index)}>
+            {label}
+          </button>,
+        )}
+      </div>
+      <section className="surface empty-view" id={route + "-panel"} role="tabpanel"
+        aria-labelledby={"view-" + panel.id} tabIndex={0}>
+        <span className="tile-icon"><panel.icon size={20} /></span>
+        <h2>Section in development</h2>
+        <p>{panel.description}</p>
+      </section>
+    </>
+  );
+}
+
+function NotificationCenter() {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", outside);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("pointerdown", outside);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div className="notification-center" ref={root}>
+      <button ref={trigger} className="icon-button" aria-label="Notifications" title="Notifications"
+        aria-expanded={open} aria-controls={open ? "notification-inbox" : undefined} onClick={() => setOpen(!open)}>
+        <Bell size={18} />
+      </button>
+      {open && <section className="surface notification-inbox" id="notification-inbox" aria-labelledby="notification-heading">
+        <h2 id="notification-heading">Notifications</h2>
+        <p>No notifications yet.</p>
+      </section>}
+    </div>
+  );
+}
+
+function Overview({ openNetWorth }: { openNetWorth: () => void }) {
+  return (
+    <div className="overview-grid">
+      <button className="surface primary-surface net-worth-widget" onClick={openNetWorth}
+        aria-label="Net Worth, open detailed analysis">
+        <span className="net-worth-label"><span className="tile-icon"><CircleDollarSign size={19} /></span>Net Worth</span>
+        <span className="net-worth-value" aria-label="Net worth unavailable">—</span>
+        <span className="muted">No recorded valuations yet.</span>
+        <span className="net-worth-link">View analysis <ArrowRight size={16} /></span>
+      </button>
+      <section className="surface overview-totals" aria-label="Assets and liabilities">
+        <dl>
+          <div><dt>Total assets</dt><dd aria-label="Assets unavailable">—</dd></div>
+          <div><dt>Total liabilities</dt><dd aria-label="Liabilities unavailable">—</dd></div>
+        </dl>
+      </section>
+    </div>
+  );
+}
+
+function NetWorthAnalysis({ back }: { back: () => void }) {
+  return (
+    <div className="net-worth-analysis">
+      <button className="surface-link back-link" onClick={back}><ArrowLeft size={16} /> Back to Overview</button>
+      <div className="overview-grid">
+        <section className="surface">
+          <h2>Asset and liability breakdown</h2>
+          <p>Dated assets and liabilities will appear here as balances are recorded.</p>
+        </section>
+        <section className="surface">
+          <h2>Net worth history</h2>
+          <p>No historical snapshots available.</p>
         </section>
       </div>
-    </main>
+    </div>
+  );
+}
+
+function AssistantCard({ model, connected, navigate }: { model: string; connected: boolean; navigate: Navigate }) {
+  return (
+    <section className="surface assistant-card">
+      <span className="tile-icon"><Bot size={19} /></span>
+      <div><h2>ChatGPT</h2><p>{connected ? "Plan usage authorized" : "ChatGPT connection is optional."}</p></div>
+      <dl className="assistant-detail"><dt>Default model</dt><dd>{model}</dd></dl>
+      <button className="surface-link" onClick={() => navigate("settings", { settings: "ai" })}>
+        AI & model settings <ArrowRight size={16} />
+      </button>
+    </section>
+  );
+}
+
+function CommandPalette({ close, navigate }: { close: () => void; navigate: Navigate }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const entries = [
+    ...destinations.map(({ route, label, icon, group, view }) => ({ route, label, icon, group, options: { view } as NavigationOptions })),
+    { route: "settings" as const, label: "AI & models", icon: Bot, group: "Settings", options: { settings: "ai" } as NavigationOptions },
+  ].filter(({ label, group }) => (label + " " + (group ?? "")).toLowerCase().includes(query.trim().toLowerCase()));
+
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  function choose(index: number) {
+    const entry = entries[index];
+    if (entry) { navigate(entry.route, entry.options); close(); }
+  }
+
+  return (
+    <dialog className="modal palette" ref={dialog} aria-label="Command palette"
+      onCancel={(event) => { event.preventDefault(); close(); }}>
+      <div className="palette-search"><Search size={20} />
+        <input value={query} autoFocus aria-label="Find a page or setting" placeholder="Find a page or setting…"
+          onChange={(event) => { setQuery(event.target.value); setActive(0); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const next = Math.min(Math.max(0, active + (event.key === "ArrowDown" ? 1 : -1)), entries.length - 1);
+              if (next >= 0) {
+                setActive(next);
+                document.getElementById("palette-" + next)?.scrollIntoView({ block: "nearest" });
+              }
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              choose(active);
+            }
+          }} />
+        <button className="icon-button" aria-label="Close command palette" onClick={close}><X size={17} /></button>
+      </div>
+      <div className="palette-matches">
+        {entries.map(({ label, group, icon: Icon }, index) => (
+          <button id={"palette-" + index} key={label} className={active === index ? "active" : ""} onClick={() => choose(index)}>
+            <Icon size={17} /><span>{label}</span>{group && <small>{group}</small>}
+          </button>
+        ))}
+        {!entries.length && <p className="palette-empty">No matching pages or settings.</p>}
+      </div>
+    </dialog>
   );
 }
 

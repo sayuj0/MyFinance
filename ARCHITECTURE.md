@@ -4,4 +4,8 @@ Tauri embeds the React and TypeScript frontend in the Windows WebView2 window. T
 
 The OpenAI service uses the public Models and Responses endpoints with the granted ChatGPT OAuth token. The responses adapter processes SSE through completion, validates namespaced calls, and handles the fixed synthetic read and proposal operations. The Massive adapter fetches only the fixed VOO previous-session endpoint. The app is single-instance to prevent multiple processes from racing a token rotation.
 
-The desktop frontend displays authenticated service status and results. It has no database client, general HTTP bridge, shell access, or AI approval command exposed to the model. The release proof uses a local SQLite database containing synthetic records. SQLCipher and user backup and restore belong to the production storage phase.
+The frontend reaches the workspace only through typed commands. A serialized SQLite connection manages the application ID, schema versions, preferences, accounts, and dated valuations. Phase 1 starts with no financial records. Diagnostics retain a separate synthetic SQLite file.
+
+The native backup commands use Windows file dialogs and a background worker. SQLite’s Backup API takes a consistent in-memory image. Rust encrypts it before writing an archive to disk. A restore stages and checks the incoming image in memory, migrates recognized older schemas, saves an encrypted snapshot of the current workspace, and copies the validated image using SQLite’s destination transaction.
+
+The NSIS installer uses a per-user installation path and bundles Evergreen WebView2 for offline setup. The installation and app-data directories are distinct.

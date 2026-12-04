@@ -1,7 +1,7 @@
 [package]
-name = "myfinance-phase0"
-version = "0.1.0"
-description = "MyFinance desktop integration proof using synthetic data"
+name = "myfinance"
+version = "0.2.1"
+description = "MyFinance local financial planning desktop application"
 edition = "2021"
 publish = false
 
@@ -9,22 +9,28 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+argon2 = "0.5"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
 base64 = "0.22"
+chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 futures-util = "0.3"
+getrandom = "0.4"
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
 opener = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["backup", "bundled", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 sha2 = "0.10"
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-window-state = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+zeroize = "1"
 
 [profile.release]
 strip = "symbols"

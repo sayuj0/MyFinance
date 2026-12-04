@@ -153,7 +153,7 @@ impl Auth {
                 ("code_challenge", &challenge),
             ]);
             if saved_client.is_none() {
-                query.append_pair("agent_name_hint", "MyFinance Phase 0");
+                query.append_pair("agent_name_hint", "MyFinance");
             } else if let Some(tokens) = &record.tokens {
                 query.append_pair("id_token_hint", &tokens.id);
                 if !has_plan(&tokens.scopes) {

@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod backup;
 mod fixture;
 mod services;
+mod workspace;
 
 use auth::{Auth, ConnectionStatus};
 use fixture::{Proposal, SalaryArguments, Summary};
@@ -12,9 +14,14 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::PathBuf,
+    sync::Arc,
     time::Duration,
 };
-use tauri::{Manager, State};
+use tauri::{Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_window_state::StateFlags;
+use workspace::{PreferenceChange, Workspace, WorkspaceStatus};
+use zeroize::Zeroizing;
 
 const PROPOSED_SALARY: i64 = 10_500_000;
 
@@ -22,6 +29,7 @@ struct AppState {
     data: PathBuf,
     auth: Result<Auth, String>,
     client: Client,
+    workspace: Arc<Workspace>,
     _instance_lock: File,
 }
 
@@ -44,12 +52,97 @@ impl AppState {
         if let Ok(mut file) = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.data.join("phase0-checks.jsonl"))
+            .open(self.data.join("diagnostic-checks.jsonl"))
         {
             let _ = writeln!(file, "{entry}");
         }
         result
     }
+}
+
+#[tauri::command]
+fn workspace_status(state: State<'_, AppState>) -> Result<WorkspaceStatus, String> {
+    state.workspace.status()
+}
+
+#[tauri::command]
+fn update_preference(
+    state: State<'_, AppState>,
+    change: PreferenceChange,
+) -> Result<WorkspaceStatus, String> {
+    state.workspace.update(change)
+}
+
+#[tauri::command]
+async fn backup_create(
+    state: State<'_, AppState>,
+    window: WebviewWindow,
+    passphrase: String,
+) -> Result<Option<String>, String> {
+    let workspace = Arc::clone(&state.workspace);
+    let passphrase = Zeroizing::new(passphrase);
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = format!(
+            "MyFinance-{}.mfbackup",
+            chrono::Local::now().format("%Y-%m-%d")
+        );
+        let chosen = window
+            .app_handle()
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Save encrypted MyFinance backup")
+            .add_filter("MyFinance encrypted backups", &["mfbackup"])
+            .set_file_name(name)
+            .blocking_save_file();
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        let mut path = chosen
+            .into_path()
+            .map_err(|_| "Choose a local backup file.")?;
+        if path.extension().is_none() {
+            path.set_extension("mfbackup");
+        }
+        backup::export(&workspace, &path, &passphrase)?;
+        Ok(Some(
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ))
+    })
+    .await
+    .map_err(|_| "The backup task could not finish.")?
+}
+
+#[tauri::command]
+async fn backup_restore(
+    state: State<'_, AppState>,
+    window: WebviewWindow,
+    passphrase: String,
+) -> Result<Option<backup::RestoreResult>, String> {
+    let workspace = Arc::clone(&state.workspace);
+    let recovery = state.data.join("recovery");
+    let passphrase = Zeroizing::new(passphrase);
+    tauri::async_runtime::spawn_blocking(move || {
+        let chosen = window
+            .app_handle()
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Open an encrypted MyFinance backup")
+            .add_filter("MyFinance encrypted backups", &["mfbackup"])
+            .blocking_pick_file();
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|_| "Choose a local backup file.")?;
+        backup::restore(&workspace, &path, &recovery, &passphrase).map(Some)
+    })
+    .await
+    .map_err(|_| "The restore task could not finish.")?
 }
 
 #[tauri::command]
@@ -241,6 +334,12 @@ async fn market_voo(
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             fs::create_dir_all(&data)?;
@@ -257,15 +356,23 @@ fn main() {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?;
             let auth = Auth::load(data.join("chatgpt.dpapi"));
+            let workspace = Arc::new(
+                Workspace::open(&data.join("workspace.sqlite")).map_err(std::io::Error::other)?,
+            );
             app.manage(AppState {
                 data,
                 auth,
                 client,
+                workspace,
                 _instance_lock: instance_lock,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            workspace_status,
+            update_preference,
+            backup_create,
+            backup_restore,
             fixture_summary,
             fixture_propose,
             fixture_approve,
@@ -283,5 +390,5 @@ fn main() {
             market_voo
         ])
         .run(tauri::generate_context!())
-        .expect("could not start MyFinance Phase 0");
+        .expect("could not start MyFinance");
 }

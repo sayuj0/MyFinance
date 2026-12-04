@@ -56,7 +56,7 @@ pub async fn models(client: &Client, access: &str) -> Result<Vec<Model>, String>
     Ok(models)
 }
 
-fn valid_slug(model: &str) -> bool {
+pub(crate) fn valid_slug(model: &str) -> bool {
     !model.is_empty()
         && model.len() <= 120
         && model

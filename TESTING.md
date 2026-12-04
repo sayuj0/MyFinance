@@ -1,4 +1,14 @@
-# Phase 0 testing
+# Testing
+
+## Phase 1
+
+Run the optimized test suite with `cargo test --locked --offline --release --features tauri/custom-protocol --manifest-path .\src-tauri\Cargo.toml` after building the frontend. Phase 1 tests exercise schema migration, a persisted Luna default and model changes, and encrypted round trips with synthetic accounts and integer-cent valuations. They also check wrong passphrases, tampering, unsupported database versions, unexpected schema objects, and failed recovery-copy writes.
+
+The Windows packaging check covers the per-user setup executable, native launch, Start menu and desktop targets, uninstall registration, and workspace preservation during upgrade. The installed app backup rehearsal was stopped at the user’s request. Synthetic archive recovery is covered by the automated SQLite tests.
+
+Navigation verification checks the exact sidebar order, all 12 tab destinations, access to Net Worth Analysis from Overview, and Notifications from the toolbar bell.
+
+## Phase 0
 
 Build the frontend, then run the Rust tests against the embedded Windows frontend.
 

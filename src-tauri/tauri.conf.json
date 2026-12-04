@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MyFinance Phase 0",
-  "version": "0.1.0",
-  "identifier": "com.myfinance.phasezero",
+  "productName": "MyFinance",
+  "version": "0.2.1",
+  "identifier": "com.myfinance.desktop",
   "build": {
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
@@ -10,20 +10,27 @@
   "app": {
     "windows": [
       {
-        "title": "MyFinance Phase 0",
-        "width": 1080,
-        "height": 820,
-        "minWidth": 680,
-        "minHeight": 540,
+        "title": "MyFinance",
+        "theme": "Dark",
+        "width": 1240,
+        "height": 800,
+        "minWidth": 760,
+        "minHeight": 560,
         "center": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self'; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "publisher": "MyFinance",
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller", "silent": true },
+      "nsis": { "installMode": "currentUser", "startMenuFolder": "MyFinance" }
+    }
   }
 }
