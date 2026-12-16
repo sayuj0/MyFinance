@@ -5,8 +5,8 @@
 .allocation-legend { list-style: none; padding: 0; margin: 0; max-height: 252px; overflow: auto; }
 .allocation-legend button { display: grid; grid-template-columns: 8px minmax(30px, 1fr) auto; align-items: center; gap: 4px 8px;
   width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 7px; }
-.allocation-legend button:hover { background: #1d2231; }
-.allocation-legend button[aria-pressed="true"] { background: #23283b; border-color: #393f61; }
+.allocation-legend button:hover { background: #242f28; }
+.allocation-legend button[aria-pressed="true"] { background: #2d3c30; border-color: #455b48; }
 .allocation-legend i { height: 7px; width: 7px; border-radius: 50%; }
 .allocation-legend small { grid-column: 2 / -1; color: var(--muted); }
 .allocation-legend span { overflow-wrap: anywhere; }

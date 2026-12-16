@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ChartEmpty, moneyAxisLabels } from "./overview-charts";
 import { formatAmount, formatSnapshotDate, ranges, rangeStart } from "./overview-data";
 import type { Range } from "./overview-data";
@@ -41,12 +41,64 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
 }) {
   const [mode, setMode] = useState(initialMode);
   const [range, setRange] = useState<Range>("ALL");
-  const [focus, setFocus] = useState<string>();
+  const [focus, setFocus] = useState<number>();
   const readout = useId();
+  const plot = useMemo(() => privateView || !history.length ? undefined : investmentPlot(history, range, mode, benchmark),
+    [history, range, mode, benchmark, privateView]);
   if (privateView) return <ChartEmpty privateView>History hidden by financial privacy</ChartEmpty>;
-  if (!history.length) return <ChartEmpty>Record activity and dated prices to see history</ChartEmpty>;
+  if (!plot) return <ChartEmpty>Record activity and dated prices to see history</ChartEmpty>;
+  const { data, hasAnchors, ceiling, floor, x, y, labels, valuePath, benchmarkPath } = plot;
+  const current = Math.min(focus ?? data.length - 1, data.length - 1);
+  const inspected = data[current];
+  return <div className="investment-chart">
+    <div className="finance-toolbar">
+      {!compactView && <div className="chart-ranges" role="group" aria-label="Chart metric">
+        <button type="button" aria-pressed={mode === "value"} onClick={() => setMode("value")}>Value</button>
+        <button type="button" aria-pressed={mode === "return"} onClick={() => setMode("return")}>Flow-adjusted return</button>
+      </div>}
+      <div className="chart-ranges" role="group" aria-label="History range">
+        {ranges.map((item) => <button type="button" key={item} aria-pressed={item === range}
+          onClick={() => { setRange(item); setFocus(undefined); }}>{item}</button>)}
+      </div>
+    </div>
+    {hasAnchors ? <>
+      <div className="chart-plot">
+        <div className="chart-axis" aria-hidden="true">{labels.map((label, index) => <span key={index}>
+          {(ceiling !== floor || index === 1) && label}</span>)}</div>
+        <svg viewBox="0 0 630 152" preserveAspectRatio="none" tabIndex={0} role="group" aria-label="Interactive investment history"
+          aria-describedby={readout} onPointerMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const index = Math.round((event.clientX - rect.left) / rect.width * (data.length - 1));
+            setFocus(Math.max(0, Math.min(data.length - 1, index)));
+          }} onKeyDown={(event) => {
+            const next = event.key === "ArrowLeft" ? Math.max(0, current - 1)
+              : event.key === "ArrowRight" ? Math.min(data.length - 1, current + 1)
+              : event.key === "Home" ? 0 : event.key === "End" ? data.length - 1 : null;
+            if (next !== null) { event.preventDefault(); setFocus(next); }
+          }}>
+          {[8, 76, 144].map((height) => <line className="chart-gridline" key={height} x1="0" x2="630" y1={height} y2={height} />)}
+          <path className="chart-stroke" d={valuePath} vectorEffect="non-scaling-stroke" />
+          <path className="benchmark-line" d={benchmarkPath} vectorEffect="non-scaling-stroke" />
+          <line className="chart-crosshair" x1={x(current)} x2={x(current)} y1="8" y2="144" />
+          {inspected.value !== null && <circle className="chart-point" cx={x(current)} cy={y(inspected.value)} r="4.5" />}
+          {inspected.benchmark !== null && <circle className="benchmark-point" cx={x(current)} cy={y(inspected.benchmark)} r="3.5" />}
+        </svg>
+      </div>
+      <div className="trend-readout" id={readout} aria-live="polite">
+        <span>{formatSnapshotDate(inspected.date)}</span>
+        <strong>{mode === "value" ? formatAmount(inspected.equity) : inspected.value === null ? "—" : `${inspected.value.toFixed(2)}%`}</strong>
+        {mode === "return" && benchmark && <span>{benchmark} {inspected.benchmark === null ? "—" : `${inspected.benchmark.toFixed(2)}%`}</span>}
+        {mode === "value" && !compactView && <span>Net contributions {formatAmount(inspected.netContributions)}</span>}
+        <span className="chart-keyboard">Arrow keys to explore</span>
+      </div>
+    </> : <ChartEmpty>No complete return in this range</ChartEmpty>}
+  </div>;
+}
+
+function investmentPlot(history: HistoryPoint[], range: Range, mode: "value" | "return", benchmark?: string) {
   const last = history.at(-1)!.date;
-  const visible = range === "ALL" ? history : history.filter((point) => point.date >= rangeStart(range, last));
+  const firstDate = range === "ALL" ? undefined : rangeStart(range, last);
+  const visible = firstDate ? history.filter((point) => point.date >= firstDate) : history;
   const currentSegment = visible.filter((point) => point.returnBase !== null).at(-1)?.returnBase;
   const matching = visible.filter((point) => point.returnBase === currentSegment && point.returnIndex !== null);
   const commonStart = benchmark ? matching.find((point) => point.benchmarkPrice !== null) : undefined;
@@ -61,8 +113,6 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
     return { date: point.date, equity: point.equity, value: mode === "value" ? Number(BigInt(point.equity)) / 100 : performance,
       benchmark: mode === "return" && inComparison ? rebased(point.benchmarkPrice, commonStart?.benchmarkPrice) : null, netContributions: point.netContributions };
   });
-  const selected = data.findIndex(({ date }) => date === focus);
-  const current = selected < 0 ? data.length - 1 : selected;
   const anchors = data.flatMap(({ value, benchmark }) => [value, benchmark].filter((amount): amount is number => amount !== null));
   const ceiling = anchors.reduce((top, value) => Math.max(top, value), -Infinity);
   const floor = anchors.reduce((bottom, value) => Math.min(bottom, value), Infinity);
@@ -79,50 +129,7 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
       return command;
     }).join(" ");
   }
-  const inspected = data[current];
   const values = [ceiling, (ceiling + floor) / 2, floor];
   const labels = mode === "value" ? moneyAxisLabels(values) : values.map((value) => `${value.toFixed(2)}%`);
-  return <div className="investment-chart">
-    <div className="finance-toolbar">
-      {!compactView && <div className="chart-ranges" role="group" aria-label="Chart metric">
-        <button type="button" aria-pressed={mode === "value"} onClick={() => setMode("value")}>Value</button>
-        <button type="button" aria-pressed={mode === "return"} onClick={() => setMode("return")}>Flow-adjusted return</button>
-      </div>}
-      <div className="chart-ranges" role="group" aria-label="History range">
-        {ranges.map((item) => <button type="button" key={item} aria-pressed={item === range}
-          onClick={() => { setRange(item); setFocus(undefined); }}>{item}</button>)}
-      </div>
-    </div>
-    {anchors.length ? <>
-      <div className="chart-plot">
-        <div className="chart-axis" aria-hidden="true">{labels.map((label, index) => <span key={index}>
-          {(ceiling !== floor || index === 1) && label}</span>)}</div>
-        <svg viewBox="0 0 630 152" preserveAspectRatio="none" tabIndex={0} role="group" aria-label="Interactive investment history"
-          aria-describedby={readout} onPointerMove={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const index = Math.round((event.clientX - rect.left) / rect.width * (data.length - 1));
-            setFocus(data[Math.max(0, Math.min(data.length - 1, index))].date);
-          }} onKeyDown={(event) => {
-            const next = event.key === "ArrowLeft" ? Math.max(0, current - 1)
-              : event.key === "ArrowRight" ? Math.min(data.length - 1, current + 1)
-              : event.key === "Home" ? 0 : event.key === "End" ? data.length - 1 : null;
-            if (next !== null) { event.preventDefault(); setFocus(data[next].date); }
-          }}>
-          {[8, 76, 144].map((height) => <line className="chart-gridline" key={height} x1="0" x2="630" y1={height} y2={height} />)}
-          <path className="chart-stroke" d={path("value")} vectorEffect="non-scaling-stroke" />
-          <path className="benchmark-line" d={path("benchmark")} vectorEffect="non-scaling-stroke" />
-          <line className="chart-crosshair" x1={x(current)} x2={x(current)} y1="8" y2="144" />
-          {inspected.value !== null && <circle className="chart-point" cx={x(current)} cy={y(inspected.value)} r="4.5" />}
-          {inspected.benchmark !== null && <circle className="benchmark-point" cx={x(current)} cy={y(inspected.benchmark)} r="3.5" />}
-        </svg>
-      </div>
-      <div className="trend-readout" id={readout} aria-live="polite">
-        <span>{formatSnapshotDate(inspected.date)}</span>
-        <strong>{mode === "value" ? formatAmount(inspected.equity) : inspected.value === null ? "—" : `${inspected.value.toFixed(2)}%`}</strong>
-        {mode === "return" && benchmark && <span>{benchmark} {inspected.benchmark === null ? "—" : `${inspected.benchmark.toFixed(2)}%`}</span>}
-        {mode === "value" && !compactView && <span>Net contributions {formatAmount(inspected.netContributions)}</span>}
-        <span className="chart-keyboard">Arrow keys to explore</span>
-      </div>
-    </> : <ChartEmpty>No complete return in this range</ChartEmpty>}
-  </div>;
+  return { data, hasAnchors: anchors.length > 0, ceiling, floor, x, y, labels, valuePath: path("value"), benchmarkPath: path("benchmark") };
 }

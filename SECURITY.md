@@ -12,3 +12,9 @@
 - A `.mfbackup` archive uses Argon2id with 64 MiB of memory, three passes, and four lanes, and XChaCha20-Poly1305 with independent random salt and nonce per archive. The format header is authenticated. Archives contain neither OAuth credentials nor diagnostic records.
 - Restore verifies the archive, SQLite application ID, supported version, schema, integrity, and foreign keys. It first writes a recovery archive in the workspace’s `recovery` folder. The passphrase supplied for restore also protects that recovery copy.
 - The live Phase 1 database uses standard SQLite. SQLCipher remains the candidate for application-level encryption at rest. Validating its Windows crypto build, key handling, and recovery is separate from testing portable archive encryption.
+
+## Desktop assistant
+
+The production assistant uses category permissions and a local review of the requested records before sharing saved data. A proposed write requires its own review and local approval. Rust validates the pending proposal and checks for stale data before applying changes. The release tests cover disclosure scope, rejected proposals, transactional writes, and undo.
+
+The production research action accepts a separate public question. Citation links are checked for HTTPS, domain format, credentials, and port before opening in the system browser. Account authorization records use Windows DPAPI. The live workspace database uses standard SQLite and does not have application-level encryption at rest.

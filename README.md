@@ -17,6 +17,7 @@ Run the x64 setup executable under `src-tauri/target/release/bundle/nsis`. Setup
 - **Planning** compares what-if scenarios, finances major purchases, estimates tax balances, and displays the Financial Calendar. The toolbar bell opens the reminder inbox. Optional Windows notifications are available from the Calendar while the app is open.
 - The compact sidebar preference, financial privacy switch, and model preference persist across launches.
 - **Settings → AI & models** starts with **GPT-6 Luna**. Choose another preferred model or refresh the list from your connected ChatGPT account.
+- Open **AI Assistant** near the bottom of the sidebar to type a message or choose **Set up MyFinance**. Each request to share saved financial data or apply proposed changes has a local review.
 - **Settings → Backup & restore** creates or opens a passphrase-protected `.mfbackup` archive. Restore validates the archive and saves an encrypted recovery copy before replacing current workspace data. Keep your passphrase with your recovery records.
 - **Settings → Diagnostics** contains the Phase 0 ChatGPT, synthetic fixture, and VOO checks. Diagnostic records and credentials stay outside workspace archives.
 
@@ -24,8 +25,9 @@ The workspace database and recovery copies use `%LOCALAPPDATA%\com.myfinance.des
 
 ## Build and test
 
+On Windows, install Node.js 24, stable Rust with the MSVC target, Visual Studio C++ Build Tools with the Windows SDK, and WebView2. Run the following commands from the repository root. If you already have this project's workspace-local toolchain, load it first with `. .\scripts\use-toolchain.ps1`.
+
 ```powershell
-. .\scripts\use-toolchain.ps1
 npm.cmd ci
 npm.cmd run build
 cargo fetch --locked --manifest-path .\src-tauri\Cargo.toml

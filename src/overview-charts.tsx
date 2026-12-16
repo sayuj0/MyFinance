@@ -1,8 +1,8 @@
 import { ChartNoAxesCombined, EyeOff, PieChart } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  formatAmount, formatSnapshotDate, netAmount, ranges, snapshotsInRange,
+  formatAmount, formatSnapshotDate, localDate, netAmount, ranges, snapshotsInRange,
 } from "./overview-data";
 import type { Range, Snapshot } from "./overview-data";
 
@@ -32,12 +32,8 @@ export function ChartEmpty({ children, privateView = false }: { children: ReactN
   );
 }
 
-export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]; privateView: boolean }) {
-  const [range, setRange] = useState<Range>("ALL");
-  const [focusedDate, setFocusedDate] = useState<string>();
-  const fill = useId();
-  const axis = useId();
-  const visible = snapshotsInRange(snapshots, range);
+function historyPlot(snapshots: Snapshot[], range: Range, today: string) {
+  const visible = snapshotsInRange(snapshots, range, today);
   const times = visible.map(({ date }) => dateValue(date));
   const amounts = visible.map((item) => Number(netAmount(item)));
   const first = times[0];
@@ -52,11 +48,21 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
     x: first === last ? width / 2 : inset + (times[index] - first) / (last - first) * (width - 2 * inset),
     y: inset + (top - amounts[index]) / (top - bottom) * (height - 2 * inset),
   }));
-  const found = points.findIndex(({ item }) => item.date === focusedDate);
-  const current = found < 0 ? points.length - 1 : found;
-  const active = points[current];
   const path = points.map(({ x, y }, i) => (i === 0 ? "M " : "L ") + x + " " + y).join(" ");
   const area = points.length > 1 ? path + " L " + points.at(-1)!.x + " " + height + " L " + points[0].x + " " + height + " Z" : "";
+  return { points, path, area, top, bottom, low, high, first, last };
+}
+
+export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]; privateView: boolean }) {
+  const [range, setRange] = useState<Range>("ALL");
+  const [focusedIndex, setFocusedIndex] = useState<number>();
+  const fill = useId();
+  const axis = useId();
+  const today = localDate();
+  const { points, path, area, top, bottom, low, high, first, last } = useMemo(
+    () => historyPlot(snapshots, range, today), [snapshots, range, today]);
+  const current = Math.min(focusedIndex ?? points.length - 1, points.length - 1);
+  const active = points[current];
 
   return (
     <div className="trend">
@@ -64,7 +70,7 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
         <span className="trend-caption">Net worth history</span>
         <div className="chart-ranges" role="group" aria-label="Net worth time range">
           {ranges.map((next) => <button key={next} aria-pressed={next === range}
-            disabled={privateView} onClick={() => { setRange(next); setFocusedDate(undefined); }}>{next}</button>)}
+            disabled={privateView} onClick={() => { setRange(next); setFocusedIndex(undefined); }}>{next}</button>)}
         </div>
       </div>
       {privateView ? <ChartEmpty privateView>Chart hidden by financial privacy</ChartEmpty> : !active ? (
@@ -86,19 +92,25 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
                 else if (event.key === "End") next = points.length - 1;
                 else return;
                 event.preventDefault();
-                setFocusedDate(points[next].item.date);
+                setFocusedIndex(next);
               }}
               onPointerMove={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect();
                 const x = (event.clientX - rect.left) / rect.width * width;
-                const best = points.reduce((closest, point) =>
-                  Math.abs(point.x - x) < Math.abs(closest.x - x) ? point : closest);
-                setFocusedDate(best.item.date);
+                // Dates can be unevenly spaced. Search the plotted coordinates.
+                let left = 0;
+                let right = points.length - 1;
+                while (left < right) {
+                  const mid = Math.floor((left + right) / 2);
+                  if (points[mid].x < x) left = mid + 1;
+                  else right = mid;
+                }
+                setFocusedIndex(left > 0 && x - points[left - 1].x <= points[left].x - x ? left - 1 : left);
               }}
-              onPointerLeave={() => setFocusedDate(undefined)}>
+              onPointerLeave={() => setFocusedIndex(undefined)}>
               <defs><linearGradient id={fill} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
-                <stop offset="0%" stopColor="#9ba5ff" stopOpacity=".27" />
-                <stop offset="100%" stopColor="#9ba5ff" stopOpacity=".015" />
+                <stop offset="0%" stopColor="#cdfa8b" stopOpacity=".26" />
+                <stop offset="100%" stopColor="#cdfa8b" stopOpacity=".015" />
               </linearGradient></defs>
               {[inset, height / 2, height - inset].map((y) =>
                 <line key={y} x1="0" x2={width} y1={y} y2={y} className="chart-gridline" />)}
@@ -125,7 +137,10 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
 export function BalanceChart({ snapshot, privateView }: { snapshot?: Snapshot; privateView: boolean }) {
   const [active, setActive] = useState<"assets" | "liabilities">("assets");
   if (privateView) return <ChartEmpty privateView>Chart hidden by financial privacy</ChartEmpty>;
-  if (!snapshot) return <ChartEmpty>Record a snapshot to see this breakdown</ChartEmpty>;
+  if (!snapshot) return <div className="balance-chart balance-empty">
+    <div className="balance-ring empty" aria-hidden="true"><PieChart size={21} className="ring-icon" /></div>
+    <p>Record a snapshot to see this breakdown.</p>
+  </div>;
 
   const assets = BigInt(snapshot.assetsMinor);
   const liabilities = BigInt(snapshot.liabilitiesMinor);
@@ -148,7 +163,10 @@ export function BalanceChart({ snapshot, privateView }: { snapshot?: Snapshot; p
             className={"ring-liabilities" + (active === "liabilities" ? " active" : "")}
             onPointerEnter={() => setActive("liabilities")} />}
         </svg>
-        <PieChart size={22} className="ring-icon" aria-hidden="true" />
+        {combined > 0 ? <span className="balance-center" aria-hidden="true">
+          <strong>{Math.round(active === "assets" ? assetsRatio : liabilitiesRatio)}%</strong>
+          <small>{active === "assets" ? "Assets" : "Liabilities"}</small>
+        </span> : <PieChart size={22} className="ring-icon" aria-hidden="true" />}
       </div>
       <div className="balance-legend" role="group" aria-label="Balance chart categories">
         {totals.map(({ id, label, value }) =>

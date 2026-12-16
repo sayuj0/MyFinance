@@ -26,6 +26,8 @@ The primary sidebar is ordered **Overview**, **Finances**, **Investments**, **Lo
 
 Notifications open from the bell in the top-right toolbar. The command palette can open individual tabs and Net Worth Analysis. Backup and restore remains available in Settings as an optional workspace operation. Existing financial and planning requirements continue to apply in their new locations.
 
+The desktop uses charcoal surfaces, pine-green feature cards, and a pale green active state. The Overview date opens the Financial Calendar. Net Worth and the selected balance share receive the strongest visual emphasis. The shell uses locally bundled typography and static linework. History charts reuse their plotted geometry during pointer and keyboard inspection.
+
 ## Phase 2 Overview
 
 Overview uses a responsive bento grid with individual cards for net worth, assets and liabilities, portfolio, cash flow, income, debt, retirement, savings goals, vacations, commitments, holdings, market watch, and AI insights. Each card opens its relevant detail view. Cards show missing values explicitly as their underlying financial modules become available.

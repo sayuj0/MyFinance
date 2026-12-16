@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowRight, Bell, Bot, ChartNoAxesCombined, Eye,
+  ArrowRight, Bell, Bot, CalendarDays, Eye,
   EyeOff, PanelLeftClose, PanelLeftOpen, Search, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,6 +28,7 @@ import "./style.css";
 
 type NavigationOptions = { view?: View; settings?: SettingsTab };
 type Navigate = (route: Route, options?: NavigationOptions) => void;
+const calendarDate = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 function App() {
   const [route, setRoute] = useState<Route>("overview");
@@ -103,7 +104,7 @@ function App() {
       <aside className="sidebar" aria-label="MyFinance navigation">
         <div className="brand-row">
           <button className="brand" onClick={() => navigate("overview")} aria-label="MyFinance overview">
-            <span className="brand-icon"><ChartNoAxesCombined size={19} strokeWidth={2.25} /></span>
+            <span className="brand-icon" aria-hidden="true"><i /><i /><i /></span>
             <span className="brand-text">MyFinance</span>
           </button>
           <button className="icon-button sidebar-collapse" title={compact ? "Expand sidebar" : "Collapse sidebar"}
@@ -119,6 +120,7 @@ function App() {
       <div className="desk-content">
         <header className="topbar">
           <div className="crumb">
+            <selected.icon size={15} aria-hidden="true" />
             {detailLabel && <><span>{selected.label}</span><span aria-hidden="true">/</span></>}
             <strong>{detailLabel ?? selected.label}</strong>
           </div>
@@ -140,9 +142,13 @@ function App() {
         </header>
 
         <div className="body-frame">
-          <main className="page" ref={main}>
+          <main className="page" ref={main} data-page={route}>
             <header className="page-heading">
               <h1>{netWorthDetail ? "Net Worth Analysis" : selected.label}</h1>
+              {route === "overview" && !netWorthDetail && <button className="calendar-shortcut"
+                title="Open Financial Calendar" onClick={() => navigate("planning", { view: "calendar" })}>
+                <CalendarDays size={15} />{calendarDate.format(new Date())}
+              </button>}
               {route === "settings" && <p>Manage your workspace, model preference, and backups.</p>}
             </header>
             {error && <p className="feedback dangerous" role="alert">{error}</p>}
