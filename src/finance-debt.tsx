@@ -35,7 +35,7 @@ export function DebtView({ data, privateView, change, remove }: {
     </li>)}</ul>;
   }
 
-  return <div className="finance-stack">
+  return <div className="finance-stack debt-layout">
     <section className="surface finance-panel"><div className="finance-toolbar"><h2>Debt summary</h2>
       <button className="action primary" disabled={privateView} onClick={() => setEditor("new")}><Plus size={16} /> Add loan</button></div>
       <Metrics privateView={privateView} values={[["Recorded outstanding debt", summary.outstandingDebt],

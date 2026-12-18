@@ -1,10 +1,10 @@
 import { useId, useMemo, useState } from "react";
-import { ChartEmpty, moneyAxisLabels } from "./overview-charts";
+import { ChartEmpty, ChartTooltip, moneyAxisLabels } from "./overview-charts";
 import { formatAmount, formatSnapshotDate, ranges, rangeStart } from "./overview-data";
 import type { Range } from "./overview-data";
 import type { Allocation, HistoryPoint } from "./wealth-data";
 
-const colors = ["#a7afff", "#c2a9f2", "#81bfdb", "#e5bb92", "#9acac0", "#d9a7bb", "#8d9bb9"];
+const colors = ["#ad73f7", "#e2c9ff", "#8986e5", "#c189c5", "#7653ad", "#bdb3d7", "#636491"];
 
 export function AllocationChart({ values, privateView }: { values: Allocation[]; privateView: boolean }) {
   const [selected, setSelected] = useState<string>();
@@ -43,6 +43,7 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
   const [range, setRange] = useState<Range>("ALL");
   const [focus, setFocus] = useState<number>();
   const readout = useId();
+  const fill = useId();
   const plot = useMemo(() => privateView || !history.length ? undefined : investmentPlot(history, range, mode, benchmark),
     [history, range, mode, benchmark, privateView]);
   if (privateView) return <ChartEmpty privateView>History hidden by financial privacy</ChartEmpty>;
@@ -50,6 +51,7 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
   const { data, hasAnchors, ceiling, floor, x, y, labels, valuePath, benchmarkPath } = plot;
   const current = Math.min(focus ?? data.length - 1, data.length - 1);
   const inspected = data[current];
+  const inspectedValue = mode === "value" ? formatAmount(inspected.equity) : inspected.value === null ? "—" : `${inspected.value.toFixed(2)}%`;
   return <div className="investment-chart">
     <div className="finance-toolbar">
       {!compactView && <div className="chart-ranges" role="group" aria-label="Chart metric">
@@ -65,7 +67,7 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
       <div className="chart-plot">
         <div className="chart-axis" aria-hidden="true">{labels.map((label, index) => <span key={index}>
           {(ceiling !== floor || index === 1) && label}</span>)}</div>
-        <svg viewBox="0 0 630 152" preserveAspectRatio="none" tabIndex={0} role="group" aria-label="Interactive investment history"
+        <div className="chart-stage"><svg viewBox="0 0 630 152" preserveAspectRatio="none" tabIndex={0} role="group" aria-label="Interactive investment history"
           aria-describedby={readout} onPointerMove={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
             const index = Math.round((event.clientX - rect.left) / rect.width * (data.length - 1));
@@ -77,16 +79,23 @@ export function InvestmentChart({ history, privateView, benchmark, initialMode =
             if (next !== null) { event.preventDefault(); setFocus(next); }
           }}>
           {[8, 76, 144].map((height) => <line className="chart-gridline" key={height} x1="0" x2="630" y1={height} y2={height} />)}
-          <path className="chart-stroke" d={valuePath} vectorEffect="non-scaling-stroke" />
-          <path className="benchmark-line" d={benchmarkPath} vectorEffect="non-scaling-stroke" />
+          <defs><linearGradient id={fill} x2="0" y2="1">
+            <stop offset="0%" stopColor="#a855f7" stopOpacity=".25" />
+            <stop offset="100%" stopColor="#a855f7" stopOpacity=".015" />
+          </linearGradient></defs>
+          <g className="chart-series" key={mode + range}>
+            {mode === "value" && data.length > 1 && <path d={`${valuePath} L${x(data.length - 1)} 152 L${x(0)} 152 Z`} fill={`url(#${fill})`} />}
+            <path className="chart-stroke" d={valuePath} vectorEffect="non-scaling-stroke" />
+            <path className="benchmark-line" d={benchmarkPath} vectorEffect="non-scaling-stroke" />
+          </g>
           <line className="chart-crosshair" x1={x(current)} x2={x(current)} y1="8" y2="144" />
           {inspected.value !== null && <circle className="chart-point" cx={x(current)} cy={y(inspected.value)} r="4.5" />}
           {inspected.benchmark !== null && <circle className="benchmark-point" cx={x(current)} cy={y(inspected.benchmark)} r="3.5" />}
-        </svg>
+        </svg><ChartTooltip position={x(current) / 630 * 100} date={inspected.date}><strong>{inspectedValue}</strong></ChartTooltip></div>
       </div>
       <div className="trend-readout" id={readout} aria-live="polite">
         <span>{formatSnapshotDate(inspected.date)}</span>
-        <strong>{mode === "value" ? formatAmount(inspected.equity) : inspected.value === null ? "—" : `${inspected.value.toFixed(2)}%`}</strong>
+        <strong>{inspectedValue}</strong>
         {mode === "return" && benchmark && <span>{benchmark} {inspected.benchmark === null ? "—" : `${inspected.benchmark.toFixed(2)}%`}</span>}
         {mode === "value" && !compactView && <span>Net contributions {formatAmount(inspected.netContributions)}</span>}
         <span className="chart-keyboard">Arrow keys to explore</span>

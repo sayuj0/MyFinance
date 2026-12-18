@@ -26,7 +26,7 @@ The primary sidebar is ordered **Overview**, **Finances**, **Investments**, **Lo
 
 Notifications open from the bell in the top-right toolbar. The command palette can open individual tabs and Net Worth Analysis. Backup and restore remains available in Settings as an optional workspace operation. Existing financial and planning requirements continue to apply in their new locations.
 
-The desktop uses charcoal surfaces, pine-green feature cards, and a pale green active state. The Overview date opens the Financial Calendar. Net Worth and the selected balance share receive the strongest visual emphasis. The shell uses locally bundled typography and static linework. History charts reuse their plotted geometry during pointer and keyboard inspection.
+The desktop uses the Midnight Violet design system with obsidian, translucent violet surfaces, and lavender highlights. The Overview date opens the Financial Calendar. Net Worth, the balance breakdown, the portfolio, and holdings can expand in place. History charts reuse their plotted geometry during pointer and keyboard inspection and display the selected date and value in a tooltip. The interface respects the system reduced-motion preference.
 
 ## Phase 2 Overview
 

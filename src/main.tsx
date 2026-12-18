@@ -25,6 +25,7 @@ import type { SettingsTab } from "./settings";
 import { DEFAULT_MODEL, displayError } from "./workspace";
 import type { Connection, PreferenceChange, WorkspaceStatus } from "./workspace";
 import "./style.css";
+import "./midnight.css";
 
 type NavigationOptions = { view?: View; settings?: SettingsTab };
 type Navigate = (route: Route, options?: NavigationOptions) => void;
@@ -104,7 +105,7 @@ function App() {
       <aside className="sidebar" aria-label="MyFinance navigation">
         <div className="brand-row">
           <button className="brand" onClick={() => navigate("overview")} aria-label="MyFinance overview">
-            <span className="brand-icon" aria-hidden="true"><i /><i /><i /></span>
+            <span className="brand-icon" aria-hidden="true"><i /><i /></span>
             <span className="brand-text">MyFinance</span>
           </button>
           <button className="icon-button sidebar-collapse" title={compact ? "Expand sidebar" : "Collapse sidebar"}
@@ -142,14 +143,18 @@ function App() {
         </header>
 
         <div className="body-frame">
-          <main className="page" ref={main} data-page={route}>
-            <header className="page-heading">
-              <h1>{netWorthDetail ? "Net Worth Analysis" : selected.label}</h1>
+          <main className="page" ref={main} data-page={route} data-view={activeTab?.id}>
+            <header className="page-heading" key={route + (netWorthDetail ? "-detail" : "")}>
+              <div className="page-title">
+                <span className="page-mark" aria-hidden="true"><selected.icon size={24} strokeWidth={1.55} /></span>
+                <div><h1>{netWorthDetail ? "Net Worth Analysis" : selected.label}</h1>
+                  {route === "settings" && <p>Manage your workspace, model preference, and backups.</p>}
+                </div>
+              </div>
               {route === "overview" && !netWorthDetail && <button className="calendar-shortcut"
                 title="Open Financial Calendar" onClick={() => navigate("planning", { view: "calendar" })}>
                 <CalendarDays size={15} />{calendarDate.format(new Date())}
               </button>}
-              {route === "settings" && <p>Manage your workspace, model preference, and backups.</p>}
             </header>
             {error && <p className="feedback dangerous" role="alert">{error}</p>}
             {!status && !error && <p className="work-status" role="status">Opening workspace…</p>}
@@ -232,11 +237,11 @@ function PageTabs({ route, label, active, select, privateView, openAccounts }: {
   return (
     <>
       <div className="settings-navigation page-tabs" role="tablist" aria-label={label + " views"}>
-        {tabs.map(({ id, label }, index) =>
+        {tabs.map(({ id, label, icon: Icon }, index) =>
           <button key={id} id={"view-" + id} role="tab" aria-selected={panel.id === id}
             aria-controls={route + "-panel"} tabIndex={panel.id === id ? 0 : -1}
             onClick={() => select(id)} onKeyDown={(event) => move(event, index)}>
-            {label}
+            <Icon size={15} aria-hidden="true" />{label}
           </button>,
         )}
       </div>

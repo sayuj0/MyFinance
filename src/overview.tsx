@@ -2,10 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bot, CalendarDays, ChartNoAxesCombined,
   CircleDollarSign, CreditCard, Flag, GripVertical, Landmark, List, Plane, Plus,
-  Receipt, RotateCcw, ScanLine, Settings2, Sprout, Wallet, X,
+  Maximize2, Receipt, RotateCcw, ScanLine, Settings2, Sprout, Wallet, X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { BalanceChart, ChartEmpty, HistoryChart } from "./overview-charts";
 import { sources } from "./finance-data";
@@ -228,9 +228,7 @@ export function Overview({ detail, privateView, navigate }: {
         <>
           <div className="overview-toolbar">
             <div className="overview-context">
-              {draft ? "Reorder, resize, or hide widgets." : core.balance ? "Using recorded account and loan balances" : latest
-                ? "Last snapshot · " + formatSnapshotDate(latest.date)
-                : "No financial snapshots recorded"}
+              {draft ? "Reorder, resize, or hide widgets." : latest ? null : "No financial snapshots recorded"}
             </div>
             <div className="actions">
               {draft ? <>
@@ -306,26 +304,79 @@ function WidgetCard({ item, headingLink, navigate, editor, dropTarget = false, c
   children?: ReactNode;
 }) {
   const widget = widgets[item.id];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (expanded) dialog.current?.showModal();
+  }, [expanded]);
+  const canExpand = ["net-worth", "balance-sheet", "portfolio", "holdings"].includes(item.id);
   const icon = <span className="dashboard-icon"><widget.icon size={16} strokeWidth={1.9} /></span>;
   return (
     <section data-widget-id={item.id} className={"surface dashboard-card widget-" + item.size +
       (item.id === "net-worth" ? " net-worth-card" : "") + (item.hidden ? " widget-hidden" : "") +
-      (dropTarget ? " widget-drop-target" : "")}>
+      (dropTarget ? " widget-drop-target" : "")}
+      onPointerMove={item.id === "net-worth" ? moveSpotlight : undefined}>
+      {item.id === "net-worth" && <span className="widget-spotlight" aria-hidden="true" />}
       <header className="dashboard-card-heading">
         {headingLink ? <button className="widget-open" onClick={() => navigate(widget.destination)}
           aria-label={item.id === "net-worth" ? "Net Worth, open detailed analysis" : "Open " + widget.title}>
           {icon}<h2>{widget.title}</h2><ArrowRight size={15} className="widget-arrow" />
         </button> : <div className="widget-title">{icon}<h2>{widget.title}</h2></div>}
+        {headingLink && canExpand && <button className="icon-button widget-expand" type="button"
+          aria-label={"Expand " + widget.title} title="Expand widget" onClick={() => setExpanded(true)}><Maximize2 size={15} /></button>}
       </header>
       {editor}
       {children}
+      {expanded && <dialog className="modal widget-dialog" ref={dialog} aria-label={widget.title}
+        onCancel={(event) => { event.preventDefault(); dialog.current?.close(); }}
+        onClose={() => setExpanded(false)}>
+        <div className="modal-title"><h2>{widget.title}</h2>
+          <button type="button" className="icon-button" aria-label="Close expanded widget"
+            onClick={() => dialog.current?.close()}><X size={18} /></button>
+        </div>
+        {children}
+        <button type="button" className="surface-link" onClick={() => { dialog.current?.close(); navigate(widget.destination); }}>
+          {item.id === "net-worth" || item.id === "balance-sheet" ? "Open Net Worth Analysis" : "Open Investments"} <ArrowRight size={15} />
+        </button>
+      </dialog>}
     </section>
   );
 }
 
+function moveSpotlight(event: ReactPointerEvent<HTMLElement>) {
+  if (event.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.style.setProperty("--spot-x", (event.clientX - bounds.left) + "px");
+  event.currentTarget.style.setProperty("--spot-y", (event.clientY - bounds.top) + "px");
+}
+
+function AnimatedAmount({ amount }: { amount: bigint }) {
+  const output = useRef<HTMLSpanElement>(null);
+  const previous = useRef<bigint>(undefined);
+  const exact = formatAmount(amount);
+  useLayoutEffect(() => {
+    const start = previous.current ?? (amount * 9n / 10n);
+    previous.current = amount;
+    const element = output.current;
+    if (!element || start === amount || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    element.textContent = formatAmount(start);
+    const since = performance.now();
+    let frame: number;
+    function animate(now: number) {
+      const progress = Math.min(1, (now - since) / 440);
+      const eased = BigInt(Math.round((1 - (1 - progress) ** 3) * 1000));
+      element!.textContent = formatAmount(start + (amount - start) * eased / 1000n);
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    }
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [amount]);
+  return <><span ref={output} aria-hidden="true">{exact}</span><span className="sr-only">{exact}</span></>;
+}
+
 function NetWorthHeadline({ latest, privateView, fromRecords }: { latest?: Snapshot; privateView: boolean; fromRecords: boolean }) {
   return <div className="net-worth-headline">
-    <strong>{privateView ? "••••" : latest ? formatAmount(netAmount(latest)) : "—"}</strong>
+    <strong>{privateView ? "••••" : latest ? <AnimatedAmount amount={netAmount(latest)} /> : "—"}</strong>
     {latest ? <span>{fromRecords ? "Recorded balances" : "Last snapshot"} · {formatSnapshotDate(latest.date)}
       {latest.estimated ? " · Includes estimates" : ""}</span> : <span>Assets minus liabilities</span>}
   </div>;
@@ -344,6 +395,7 @@ function WidgetBody({ id, snapshot, snapshots, privateView, core, market, planni
   if (id === "net-worth") return <>
     <NetWorthHeadline latest={snapshot} privateView={privateView} fromRecords={!!core.balance} />
     <HistoryChart snapshots={snapshots} privateView={privateView} />
+    <NetWorthChanges current={snapshot} history={snapshots} privateView={privateView} />
   </>;
   if (id === "balance-sheet") return <>
     <BalanceChart snapshot={snapshot} privateView={privateView} />
@@ -379,7 +431,9 @@ function WidgetBody({ id, snapshot, snapshots, privateView, core, market, planni
   </ul> : <p>No symbols on the watchlist.</p>;
   return <>
     {widget.metrics && <dl className="widget-metrics">{widget.metrics.map((metric, index) =>
-      <div key={metric}><dt>{metric}</dt><dd aria-label={values[index] == null ? "Unavailable" : undefined}>{moneyDisplay(values[index], privateView)}</dd></div>)}</dl>}
+      <div key={metric}><dt>{metric}</dt><dd className={!privateView && (id === "portfolio" && index > 0 || id === "cash-flow" && index === 2) ? amountTone(values[index]) : undefined}
+        aria-label={values[index] == null ? "Unavailable" : undefined}>{moneyDisplay(values[index], privateView)}</dd></div>)}</dl>}
+    {!privateView && (id === "goals" || id === "vacations") && <FundingProgress saved={values[0]} target={values[1]} />}
     {id === "income" && pay && <p>{pay.usedActualTakeHome ? "Take-home override in use" : "Estimated paycheck"}</p>}
     {id === "cash-flow" && pay?.stateAmountMissing && <p>Estimate before state withholding.</p>}
     {id === "cash-flow" && planning.plannedMonthly !== "0" && <p>After planned goal and trip funding: {moneyDisplay(planning.cashAfterFunding, privateView)} per month.</p>}
@@ -394,13 +448,28 @@ function WidgetBody({ id, snapshot, snapshots, privateView, core, market, planni
   </>;
 }
 
+function amountTone(value: string | bigint | null | undefined) {
+  const amount = BigInt(value ?? 0);
+  return amount > 0n ? "amount-gain" : amount < 0n ? "amount-loss" : undefined;
+}
+
+function FundingProgress({ saved, target }: { saved?: string | null; target?: string | null }) {
+  const total = BigInt(target ?? 0);
+  if (total <= 0n) return null;
+  const percent = Number(BigInt(saved ?? 0) * 10000n / total) / 100;
+  return <div className="widget-funding">
+    <progress className="plan-progress" aria-label="Funding progress" value={Math.min(100, percent)} max={100} />
+    <span>{Math.round(percent)}% funded</span>
+  </div>;
+}
+
 function NetWorthChanges({ current, history, privateView }: { current?: Snapshot; history: Snapshot[]; privateView: boolean }) {
   if (!current || privateView) return null;
   return <div className="net-worth-changes">{(["1M", "1Y"] as const).map((range) => {
     const date = rangeStart(range, current.date);
     const previous = history.filter((point) => point.date <= date).at(-1);
     const change = previous && netAmount(current) - netAmount(previous);
-    return <span key={range}>{range === "1M" ? "One-month change" : "One-year change"} <strong>
+    return <span key={range}>{range === "1M" ? "One-month change" : "One-year change"} <strong className={amountTone(change)}>
       {change === undefined ? "—" : `${change > 0n ? "+" : ""}${formatAmount(change)}`}</strong></span>;
   })}</div>;
 }

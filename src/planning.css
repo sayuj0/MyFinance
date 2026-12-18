@@ -3,21 +3,21 @@
 .status-funded, .status-onTrack { color: #91cbb3; }
 .status-overdue, .status-short { color: #f0b0aa; }
 .plan-progress { appearance: none; height: 7px; flex: 1 1 100px; border: 0; overflow: hidden; border-radius: 8px; }
-.plan-progress::-webkit-progress-bar { background: #2d3830; }
+.plan-progress::-webkit-progress-bar { background: #312140; }
 .plan-progress::-webkit-progress-value { background: var(--accent); }
 .plan-checks { display: grid; gap: 5px; }
 .plan-choice-group { margin: 0; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.plan-choice-group legend { color: #d9def0; padding: 0 3px; }
+.plan-choice-group legend { color: #e5dced; padding: 0 3px; }
 .plan-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .plan-weekday { color: var(--muted); text-align: center; padding: 5px 0; }
-.plan-day, .plan-blank-day { min-height: 79px; border-radius: 8px; border: 1px solid var(--border); background: #151c17; }
+.plan-day, .plan-blank-day { min-height: 79px; border-radius: 8px; border: 1px solid var(--border); background: #18101f; }
 .plan-blank-day { opacity: .43; }
 .plan-day { display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; min-width: 0; padding: 5px; }
-.plan-day:hover { background: #29362d; }
-.plan-day[aria-current="date"] > span { color: #d1eeaf; font-weight: 700; }
-.plan-day[aria-pressed="true"] { border-color: #8da777; background: #293e2c; }
-.plan-day small { color: #c4cadc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan-day .calendar-event { border-left: 2px solid #99a6f2; padding-left: 4px; }
+.plan-day:hover { background: #2e1f3c; }
+.plan-day[aria-current="date"] > span { color: #cfbfde; font-weight: 700; }
+.plan-day[aria-pressed="true"] { border-color: #916cb2; background: #322241; }
+.plan-day small { color: #d1c1df; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-day .calendar-event { border-left: 2px solid #c6b4d7; padding-left: 4px; }
 .plan-day .event-paycheck { border-color: #7abbac; }
 .plan-day .event-goalDeadline, .plan-day .event-vacationDeadline { border-color: #dfac83; }
 .plan-day .event-bill, .plan-day .event-loan { border-color: #b6a1dc; }

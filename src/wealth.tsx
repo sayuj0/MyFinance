@@ -60,7 +60,7 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
   const [preset, setPreset] = useState<{ symbol: string; date: string; price: string }>();
   const [exposure, setExposure] = useState<{ symbol: string; data: Exposure }>();
 
-  return <div className="finance-stack">
+  return <div className="finance-stack portfolio-layout">
     <section className="surface finance-panel"><h2>Portfolio summary</h2>
       <Metrics privateView={privateView} values={[
         ["Portfolio value", p.value], ["Last comparable session move", p.sessionMove], ["Total gain since recorded opening", p.totalGain],

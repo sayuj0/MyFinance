@@ -1,6 +1,6 @@
 import { ChartNoAxesCombined, EyeOff, PieChart } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   formatAmount, formatSnapshotDate, localDate, netAmount, ranges, snapshotsInRange,
 } from "./overview-data";
@@ -32,6 +32,12 @@ export function ChartEmpty({ children, privateView = false }: { children: ReactN
   );
 }
 
+export function ChartTooltip({ position, date, children }: { position: number; date: string; children: ReactNode }) {
+  return <div className="chart-tooltip" style={{ "--chart-position": position + "cqw" } as CSSProperties} aria-hidden="true">
+    <span>{formatSnapshotDate(date)}</span>{children}
+  </div>;
+}
+
 function historyPlot(snapshots: Snapshot[], range: Range, today: string) {
   const visible = snapshotsInRange(snapshots, range, today);
   const times = visible.map(({ date }) => dateValue(date));
@@ -48,9 +54,10 @@ function historyPlot(snapshots: Snapshot[], range: Range, today: string) {
     x: first === last ? width / 2 : inset + (times[index] - first) / (last - first) * (width - 2 * inset),
     y: inset + (top - amounts[index]) / (top - bottom) * (height - 2 * inset),
   }));
-  const path = points.map(({ x, y }, i) => (i === 0 ? "M " : "L ") + x + " " + y).join(" ");
+  const path = points.map(({ x, y }, i) => (i === 0 ? "M " : "L ") + x.toFixed(2) + " " + y.toFixed(2)).join(" ");
   const area = points.length > 1 ? path + " L " + points.at(-1)!.x + " " + height + " L " + points[0].x + " " + height + " Z" : "";
-  return { points, path, area, top, bottom, low, high, first, last };
+  const labels = points.length ? moneyAxisLabels([top / 100, (top + bottom) / 200, bottom / 100]) : [];
+  return { points, path, area, labels, low, high, first, last };
 }
 
 export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]; privateView: boolean }) {
@@ -59,10 +66,11 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
   const fill = useId();
   const axis = useId();
   const today = localDate();
-  const { points, path, area, top, bottom, low, high, first, last } = useMemo(
+  const { points, path, area, labels, low, high, first, last } = useMemo(
     () => historyPlot(snapshots, range, today), [snapshots, range, today]);
   const current = Math.min(focusedIndex ?? points.length - 1, points.length - 1);
   const active = points[current];
+  const activeAmount = active && formatAmount(netAmount(active.item));
 
   return (
     <div className="trend">
@@ -79,10 +87,10 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
         <>
           <div className="chart-plot">
             <div className="chart-axis" aria-hidden="true">
-              {moneyAxisLabels([top / 100, (top + bottom) / 200, bottom / 100]).map((label, index) =>
+              {labels.map((label, index) =>
                 <span key={index}>{low !== high || index === 1 ? label : ""}</span>)}
             </div>
-            <svg viewBox={"0 0 " + width + " " + height} preserveAspectRatio="none"
+            <div className="chart-stage"><svg viewBox={"0 0 " + width + " " + height} preserveAspectRatio="none"
               tabIndex={0} role="group" aria-label="Interactive net worth history" aria-describedby={axis}
               onKeyDown={(event) => {
                 let next: number;
@@ -109,23 +117,26 @@ export function HistoryChart({ snapshots, privateView }: { snapshots: Snapshot[]
               }}
               onPointerLeave={() => setFocusedIndex(undefined)}>
               <defs><linearGradient id={fill} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
-                <stop offset="0%" stopColor="#cdfa8b" stopOpacity=".26" />
-                <stop offset="100%" stopColor="#cdfa8b" stopOpacity=".015" />
+                <stop offset="0%" stopColor="#a855f7" stopOpacity=".33" />
+                <stop offset="100%" stopColor="#a855f7" stopOpacity=".02" />
               </linearGradient></defs>
               {[inset, height / 2, height - inset].map((y) =>
                 <line key={y} x1="0" x2={width} y1={y} y2={y} className="chart-gridline" />)}
-              {area && <path d={area} fill={"url(#" + fill + ")"} />}
-              <path d={path} className="chart-stroke" vectorEffect="non-scaling-stroke" />
+              <g className="chart-series" key={range}>
+                {area && <path d={area} fill={"url(#" + fill + ")"} />}
+                <path d={path} className="chart-halo" vectorEffect="non-scaling-stroke" />
+                <path d={path} className="chart-stroke" vectorEffect="non-scaling-stroke" />
+              </g>
               <line x1={active.x} x2={active.x} y1={inset} y2={height - inset} className="chart-crosshair" />
               <circle cx={active.x} cy={active.y} r="4.5" className="chart-point" vectorEffect="non-scaling-stroke" />
-            </svg>
+            </svg><ChartTooltip position={active.x / width * 100} date={active.item.date}><strong>{activeAmount}</strong></ChartTooltip></div>
           </div>
           <div className="chart-dates" aria-hidden="true">
             <span>{shortDate.format(first)}</span>{first !== last && <span>{shortDate.format(last)}</span>}
           </div>
           <div className="trend-readout" id={axis} aria-live="polite">
             <span>{formatSnapshotDate(active.item.date)}{active.item.estimated ? " · Includes estimates" : ""}</span>
-            <strong>{formatAmount(netAmount(active.item))}</strong>
+            <strong>{activeAmount}</strong>
             <span className="chart-keyboard">Arrow keys to explore</span>
           </div>
         </>
