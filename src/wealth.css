@@ -19,6 +19,8 @@
 .finance-table td small, .finance-table th small { display: block; color: var(--muted); margin-top: 2px; }
 .wealth-exposure-source { overflow-wrap: anywhere; }
 .wealth-clear { justify-self: start; }
+.market-watch-feed { color: var(--muted); font-size: 12px; }
+.market-watch-price { font-size: 15px; font-weight: 600; }
 .projection-rows { max-height: 300px; }
 .finance-fields textarea { resize: vertical; font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: #150e1b; color: inherit; width: 100%; }
 @media(max-width: 650px) { .investment-allocation { grid-template-columns: 90px minmax(0, 1fr); } }

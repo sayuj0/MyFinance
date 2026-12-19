@@ -299,17 +299,23 @@ async fn investment_configure_intraday(
     let configured = credentials.is_some();
     let status = state.intraday_feed.configure(credentials)?;
     if configured {
-        state.intraday_feed.refresh(&state.client).await
+        state
+            .intraday_feed
+            .refresh(&state.workspace, &state.client)
+            .await
     } else {
         Ok(status)
     }
 }
 
 #[tauri::command]
-async fn investment_voo_trade(
+async fn investment_intraday_trades(
     state: State<'_, AppState>,
 ) -> Result<wealth::intraday::Status, String> {
-    state.intraday_feed.refresh(&state.client).await
+    state
+        .intraday_feed
+        .refresh(&state.workspace, &state.client)
+        .await
 }
 
 #[tauri::command]
@@ -792,7 +798,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
             investment_auto_refresh,
             investment_intraday_status,
             investment_configure_intraday,
-            investment_voo_trade,
+            investment_intraday_trades,
             investment_clear_cache,
             finance_load,
             finance_change,

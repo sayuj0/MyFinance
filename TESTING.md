@@ -1,5 +1,11 @@
 # Testing
 
+## Market Watch intraday updates in 0.7.9
+
+All 59 release tests passed. The new tests cover batched IEX requests, exact price and timestamp parsing, incomplete quote responses, refresh scheduling, and reopening a saved watchlist.
+
+The Windows rehearsal used synthetic records and mocked Alpaca trades to verify adding and removing tickers, including VOO, retaining existing security prices, and updating multiple rows on a 20-second refresh. It also checked privacy mode and the protected Alpaca connection controls.
+
 ## Free VOO intraday feed in 0.7.8
 
 All 57 release tests and ten native Windows workflow groups passed. The Alpaca tests verify the read-only IEX request, exact price parsing, trade timestamps, and protected credential storage and removal. A local production-frontend check displayed a synthetic intraday quote and the separate end-of-day price, then hid the intraday card when privacy mode was enabled. A live check requires the user's Alpaca paper API credentials.

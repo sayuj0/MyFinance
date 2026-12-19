@@ -219,13 +219,22 @@ pub fn load(workspace: &Workspace, prices: Prices) -> Result<InvestmentData, Str
     load_at(&db, prices, Local::now().date_naive())
 }
 
+fn read_watchlist(db: &Connection) -> Result<BTreeSet<String>, String> {
+    strings(db, "SELECT symbol FROM investment_watchlist")
+}
+
+pub fn watched_symbols(workspace: &Workspace) -> Result<BTreeSet<String>, String> {
+    let db = workspace.connection.lock().map_err(|_| error())?;
+    read_watchlist(&db)
+}
+
 pub fn refresh_targets(workspace: &Workspace) -> Result<BTreeSet<(String, bool)>, String> {
     let db = workspace.connection.lock().map_err(|_| error())?;
     let mut book = Book::default();
     for entry in read_entries(&db)? {
         book.apply(&entry)?;
     }
-    let mut symbols = strings(&db, "SELECT symbol FROM investment_watchlist")?;
+    let mut symbols = read_watchlist(&db)?;
     symbols.extend(strings(
         &db,
         "SELECT DISTINCT json_extract(details, '$.symbol') FROM planning_records WHERE kind = 'marketAlert'",
@@ -448,7 +457,7 @@ fn securities(
     marks: &Marks,
     day: NaiveDate,
 ) -> Result<(Vec<Security>, Vec<Security>), String> {
-    let watched = strings(db, "SELECT symbol FROM investment_watchlist")?;
+    let watched = read_watchlist(db)?;
     let mut symbols = watched.clone();
     symbols.extend(
         data.entries

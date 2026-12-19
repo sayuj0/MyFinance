@@ -5,28 +5,35 @@ import { unitPrice } from "./wealth-data";
 import { displayError } from "./workspace";
 import "./intraday.css";
 
+type IntradayTrade = { price: string; tradedAt: string };
+
 export type IntradayStatus = {
   connected: boolean;
-  trade: { price: string; tradedAt: string } | null;
+  trades: Partial<Record<string, IntradayTrade>>;
   warning: string | null;
 };
 
 const tradeTime = new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
 });
 
-export function LiveVooPrice() {
+export function TradeTimestamp({ tradedAt }: { tradedAt: string }) {
+  return <time dateTime={tradedAt}>{tradeTime.format(new Date(tradedAt))}</time>;
+}
+
+export function useIntradayTrades(symbolsKey: string) {
   const [status, setStatus] = useState<IntradayStatus>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
+    if (!symbolsKey) return;
     let active = true;
     let refreshing = false;
     async function refresh() {
       if (refreshing || document.visibilityState === "hidden") return;
       refreshing = true;
       try {
-        const next = await invoke<IntradayStatus>("investment_voo_trade");
+        const next = await invoke<IntradayStatus>("investment_intraday_trades");
         if (active) {
           setStatus(next);
           setError(undefined);
@@ -47,18 +54,23 @@ export function LiveVooPrice() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [symbolsKey]);
 
-  if (!status) return null;
+  return { status, error };
+}
+
+export function LiveVooPrice() {
+  const { status, error } = useIntradayTrades("VOO");
+  if (!status) return error ? <p role="status">{error}</p> : null;
   if (!status.connected) return <p className="live-voo-setup">Enable VOO intraday prices in Settings → Market data.</p>;
-  const trade = status.trade;
+  const trade = status.trades.VOO;
   return <section className="live-voo" aria-label="VOO intraday price">
     <div className="live-voo-main">
       <span className="dashboard-icon"><Activity size={16} aria-hidden="true" /></span>
       <div><h3>VOO intraday</h3><span>Alpaca · IEX last trade</span></div>
       <strong>{trade ? unitPrice(trade.price, false) : "—"}</strong>
     </div>
-    {trade && <p>Traded <time dateTime={trade.tradedAt}>{tradeTime.format(new Date(trade.tradedAt))}</time></p>}
+    {trade && <p>Traded <TradeTimestamp tradedAt={trade.tradedAt} /></p>}
     {(error || status.warning) && <p role="status">{error ?? status.warning}</p>}
   </section>;
 }

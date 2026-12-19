@@ -5,7 +5,8 @@ import { ChoiceField, DateField, FinanceDialog, Metrics, TextField, fieldText } 
 import type { Remove } from "./finance-forms";
 import { formatSnapshotDate, localDate } from "./overview-data";
 import { displayError } from "./workspace";
-import { LiveVooPrice } from "./intraday";
+import { TradeTimestamp, useIntradayTrades } from "./intraday";
+import type { IntradayStatus } from "./intraday";
 import { AllocationChart, InvestmentChart } from "./wealth-charts";
 import { DecimalField, HoldingsView } from "./wealth-holdings";
 import { RetirementView } from "./wealth-retirement";
@@ -61,6 +62,9 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
 }) {
   const p = data.market.portfolio;
   const empty = !data.entries.some(({ data }) => data.accountId !== null);
+  const watched = data.market.watch;
+  const otherSecurities = data.securities.filter((security) => !security.tracked);
+  const { status: intraday, error: intradayError } = useIntradayTrades(privateView ? "" : watched.map(({ symbol }) => symbol).join(","));
   const [editor, setEditor] = useState<"manual" | "watch" | "exposure">();
   const [pricing, setPricing] = useState(false);
   const [preset, setPreset] = useState<{ symbol: string; date: string; price: string }>();
@@ -96,13 +100,21 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
     <section className="surface finance-panel"><div className="finance-toolbar"><h2>Market Watch</h2>
       <div className="actions">
         <button className="action" disabled={privateView} onClick={() => { setPreset(undefined); setEditor("manual"); }}><Plus size={16} /> Record manual price</button>
-        <button className="action" onClick={() => setEditor("watch")}>Track a symbol</button>
-        <button className="action primary" onClick={() => setPricing(true)}><RefreshCw size={15} /> Fetch prices</button>
+        <button className="action primary" onClick={() => setEditor("watch")}><Plus size={16} /> Add ticker</button>
+        <button className="action" onClick={() => setPricing(true)}><RefreshCw size={15} /> Fetch daily prices</button>
       </div></div>
-      {!privateView && data.market.watch.some(({ symbol }) => symbol === "VOO") && <LiveVooPrice />}
-      <PriceTable securities={data.securities} privateView={privateView} untrack={(security) => remove("Stop tracking this security?",
+      {!privateView && watched.length > 0 && <p className="market-watch-feed">
+        {intraday?.connected === false ? "Connect Alpaca in Settings → Market data for intraday prices." :
+          intraday?.connected ? "Alpaca IEX · Refreshes about every 20 seconds while visible" : "Checking Alpaca connection…"}
+      </p>}
+      {!privateView && watched.length > 0 && (intradayError || intraday?.warning) &&
+        <p className="feedback" role="status">{intradayError ?? intraday?.warning}</p>}
+      <PriceTable securities={watched} privateView={privateView} intraday={intraday} untrack={(security) => remove("Remove ticker from Market Watch?",
         `Remove ${security.symbol} from Market Watch. Its ledger activity and prices can still be used.`,
         () => change({ kind: "track", symbol: security.symbol, enabled: false }))} />
+      {otherSecurities.length > 0 && <details className="finance-details"><summary>Other security prices</summary>
+        <PriceTable securities={otherSecurities} privateView={privateView} />
+      </details>}
       {data.securities.some((symbol) => symbol.manual.length) && <details className="finance-details"><summary>Manual price history</summary>
         <div className="finance-table"><table><thead><tr><th>Symbol</th><th>Date</th><th>Unit price</th><th>Actions</th></tr></thead>
           <tbody>{data.securities.flatMap((security) => security.manual.map((value) => <tr key={security.symbol + value.date}>
@@ -122,8 +134,8 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
       batch={[...new Set([...data.market.watch.map((item) => item.symbol),
         ...data.market.positions.filter((row) => row.shares !== "0").map((row) => row.symbol)])]}
       refresh={refresh} close={() => setPricing(false)} />}
-    {editor === "watch" && <FinanceDialog title="Track a security" close={() => setEditor(undefined)}
-      submit={(form) => change({ kind: "track", symbol: fieldText(form, "symbol"), enabled: true })}>
+    {editor === "watch" && <FinanceDialog title="Add ticker to Market Watch" close={() => setEditor(undefined)}
+      confirmLabel="Add ticker" submit={(form) => change({ kind: "track", symbol: fieldText(form, "symbol"), enabled: true })}>
       <TextField name="symbol" label="Ticker symbol" required autoFocus />
     </FinanceDialog>}
     {editor === "manual" && <FinanceDialog title={preset ? "Edit manual unit price" : "Record manual unit price"} close={() => setEditor(undefined)}
@@ -142,18 +154,27 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
   </div>;
 }
 
-export function PriceTable({ securities, privateView, untrack }: {
-  securities: Security[]; privateView: boolean; untrack?: (security: Security) => void;
+function PriceTable({ securities, privateView, intraday, untrack }: {
+  securities: Security[]; privateView: boolean; intraday?: IntradayStatus; untrack?: (security: Security) => void;
 }) {
-  if (!securities.length) return <p>No tracked securities.</p>;
+  if (!securities.length) return <p>No tickers on your watchlist.</p>;
+  const showIntraday = !!untrack && !privateView;
   return <div className="finance-table"><table>
-    <thead><tr><th>Symbol</th><th>Unit price</th><th>Trading date and source</th>{untrack && <th>Watchlist</th>}</tr></thead>
-    <tbody>{securities.map((security) => <tr key={security.symbol}>
-      <th scope="row">{security.symbol}</th><td>{unitPrice(security.quote?.price, privateView)}</td>
-      <td>{security.quote ? <>{formatSnapshotDate(security.quote.date)} · {security.quote.retrievedAt ? "Massive end-of-day" : "Manual"}
-        {security.quote.stale ? " · Stale" : ""}{security.quote.retrievedAt && <small>Retrieved {new Date(security.quote.retrievedAt).toLocaleString()}</small>}</> : "No usable price"}</td>
-      {untrack && <td>{security.tracked ? <button className="table-action" onClick={() => untrack(security)}>Stop tracking</button> : "—"}</td>}
-    </tr>)}</tbody>
+    <thead><tr><th scope="col">Symbol</th>{showIntraday && <th scope="col">Latest IEX trade</th>}
+      <th scope="col">Daily or manual price</th>{untrack && <th scope="col">Watchlist</th>}</tr></thead>
+    <tbody>{securities.map((security) => {
+      const trade = intraday?.trades[security.symbol];
+      const quote = security.quote;
+      return <tr key={security.symbol}>
+        <th scope="row">{security.symbol}</th>
+        {showIntraday && <td>{trade ? <><strong className="market-watch-price">{unitPrice(trade.price, false)}</strong>
+          <small><TradeTimestamp tradedAt={trade.tradedAt} /></small></> : <small>{intraday?.connected ? "No IEX trade yet" : "—"}</small>}</td>}
+        <td>{quote ? <>{unitPrice(quote.price, privateView)}
+          <small>{formatSnapshotDate(quote.date)} · {quote.retrievedAt ? "Massive end-of-day" : "Manual"}{quote.stale ? " · Stale" : ""}</small>
+          {quote.retrievedAt && <small>Retrieved {new Date(quote.retrievedAt).toLocaleString()}</small>}</> : <small>No daily price</small>}</td>
+        {untrack && <td><button className="table-action" aria-label={`Remove ${security.symbol} from Market Watch`} onClick={() => untrack(security)}>Remove</button></td>}
+      </tr>;
+    })}</tbody>
   </table></div>;
 }
 

@@ -1,10 +1,11 @@
-use super::{ledger::Price, pricing::market_price};
-use crate::auth::dpapi;
+use super::{ledger::Price, pricing::market_price, watched_symbols};
+use crate::{auth::dpapi, workspace::Workspace};
 use chrono::{DateTime, TimeDelta, Utc};
 use reqwest::{header::HeaderValue, Client, Request, StatusCode};
 use serde::{Deserialize, Serialize};
-use serde_json::Number;
+use serde_json::{Number, Value};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{ErrorKind, Write},
     path::PathBuf,
@@ -15,6 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
 const RETRY_INTERVAL: Duration = Duration::from_secs(60);
+const SYMBOLS_PER_REQUEST: usize = 50;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,13 +48,15 @@ impl Drop for Credentials {
 #[serde(rename_all = "camelCase")]
 pub struct Trade {
     price: Price,
-    traded_at: String,
+    traded_at: DateTime<Utc>,
 }
+
+type Trades = BTreeMap<String, Trade>;
 
 #[derive(Default, Clone, Serialize)]
 pub struct Status {
     connected: bool,
-    trade: Option<Trade>,
+    trades: Trades,
     warning: Option<String>,
 }
 
@@ -60,7 +64,43 @@ pub struct Status {
 struct Cache {
     status: Status,
     retry_at: Option<Instant>,
+    requested_symbols: BTreeSet<String>,
     generation: u64,
+}
+
+impl Cache {
+    fn should_refresh(&mut self, symbols: &BTreeSet<String>, now: Instant) -> bool {
+        self.status
+            .trades
+            .retain(|symbol, _| symbols.contains(symbol));
+        self.requested_symbols
+            .retain(|symbol| symbols.contains(symbol));
+        self.status.connected
+            && !symbols.is_empty()
+            && (self.retry_at.is_none_or(|next| now >= next)
+                || (self.status.warning.is_none() && !symbols.is_subset(&self.requested_symbols)))
+    }
+
+    fn save_refresh(&mut self, symbols: BTreeSet<String>, trades: Trades, warning: Option<String>) {
+        for (symbol, trade) in trades {
+            if self
+                .status
+                .trades
+                .get(&symbol)
+                .is_none_or(|old| trade.traded_at >= old.traded_at)
+            {
+                self.status.trades.insert(symbol, trade);
+            }
+        }
+        let delay = if warning.is_some() {
+            RETRY_INTERVAL
+        } else {
+            POLL_INTERVAL
+        };
+        self.status.warning = warning;
+        self.retry_at = Some(Instant::now() + delay);
+        self.requested_symbols = symbols;
+    }
 }
 
 pub struct IntradayFeed {
@@ -142,42 +182,46 @@ impl IntradayFeed {
         Ok(value)
     }
 
-    pub async fn refresh(&self, client: &Client) -> Result<Status, String> {
-        let Ok(_request) = self.network.try_lock() else {
-            return self.status();
-        };
+    pub async fn refresh(&self, workspace: &Workspace, client: &Client) -> Result<Status, String> {
+        let _request = self.network.lock().await;
+        let symbols = watched_symbols(workspace)?;
         let lock_error = "The Alpaca connection is unavailable.";
         let (generation, credentials) = {
-            let cache = self.cache.lock().map_err(|_| lock_error)?;
-            if !cache.status.connected || cache.retry_at.is_some_and(|next| Instant::now() < next) {
+            let mut cache = self.cache.lock().map_err(|_| lock_error)?;
+            if !cache.should_refresh(&symbols, Instant::now()) {
                 return Ok(cache.status.clone());
             }
             (cache.generation, self.credentials())
         };
-        let outcome = match credentials {
-            Ok(credentials) => load_trade(client, &credentials).await,
-            Err(error) => Err(error),
+        let (mut trades, mut warning) = (Trades::new(), None);
+        match credentials {
+            Ok(credentials) => {
+                let tickers: Vec<_> = symbols.iter().map(String::as_str).collect();
+                for batch in tickers.chunks(SYMBOLS_PER_REQUEST) {
+                    match load_trades(client, &credentials, batch).await {
+                        Ok(batch) => trades.extend(batch),
+                        Err(error) => {
+                            warning = Some(error);
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(error) => warning = Some(error),
         };
         let mut cache = self.cache.lock().map_err(|_| lock_error)?;
         if cache.generation == generation {
-            let delay = match outcome {
-                Ok(trade) => {
-                    cache.status.trade = Some(trade);
-                    cache.status.warning = None;
-                    POLL_INTERVAL
-                }
-                Err(error) => {
-                    cache.status.warning = Some(error);
-                    RETRY_INTERVAL
-                }
-            };
-            cache.retry_at = Some(Instant::now() + delay);
+            cache.save_refresh(symbols, trades, warning);
         }
         Ok(cache.status.clone())
     }
 }
 
-fn build_request(client: &Client, credentials: &Credentials) -> Result<Request, String> {
+fn build_request(
+    client: &Client,
+    credentials: &Credentials,
+    symbols: &[&str],
+) -> Result<Request, String> {
     let sensitive = |value: &str| {
         let mut header =
             HeaderValue::from_str(value).map_err(|_| "Invalid Alpaca API credentials.")?;
@@ -185,18 +229,22 @@ fn build_request(client: &Client, credentials: &Credentials) -> Result<Request, 
         Ok::<_, &str>(header)
     };
     client
-        .get("https://data.alpaca.markets/v2/stocks/VOO/trades/latest")
-        .query(&[("feed", "iex")])
+        .get("https://data.alpaca.markets/v2/stocks/trades/latest")
+        .query(&[("feed", "iex"), ("symbols", &symbols.join(","))])
         .header("APCA-API-KEY-ID", sensitive(&credentials.key_id)?)
         .header("APCA-API-SECRET-KEY", sensitive(&credentials.secret)?)
         .timeout(Duration::from_secs(8))
         .build()
-        .map_err(|_| "Could not prepare the Alpaca VOO request.".into())
+        .map_err(|_| "Could not prepare the Alpaca watchlist request.".into())
 }
 
-async fn load_trade(client: &Client, credentials: &Credentials) -> Result<Trade, String> {
+async fn load_trades(
+    client: &Client,
+    credentials: &Credentials,
+    symbols: &[&str],
+) -> Result<Trades, String> {
     let response = client
-        .execute(build_request(client, credentials)?)
+        .execute(build_request(client, credentials, symbols)?)
         .await
         .map_err(|_| "Alpaca is unavailable. The last IEX trade is shown when available.")?;
     match response.status() {
@@ -205,14 +253,12 @@ async fn load_trade(client: &Client, credentials: &Credentials) -> Result<Trade,
             "Alpaca did not authorize the IEX feed. Check your paper API credentials in Settings."
                 .into(),
         ),
-        StatusCode::NOT_FOUND => return Err("Alpaca returned no IEX trade for VOO.".into()),
         StatusCode::TOO_MANY_REQUESTS => {
             return Err("Alpaca is limiting requests. MyFinance will retry shortly.".into())
         }
         _ => {
             return Err(
-                "Alpaca could not return the latest VOO trade. MyFinance will retry shortly."
-                    .into(),
+                "Alpaca could not return the latest trades. MyFinance will retry shortly.".into(),
             )
         }
     }
@@ -220,13 +266,12 @@ async fn load_trade(client: &Client, credentials: &Credentials) -> Result<Trade,
         .json()
         .await
         .map_err(|_| "Alpaca returned unreadable trade data.")?;
-    parse_trade(payload, Utc::now())
+    Ok(parse_trades(payload, symbols, Utc::now()))
 }
 
 #[derive(Deserialize)]
 struct Latest {
-    symbol: String,
-    trade: Option<ProviderTrade>,
+    trades: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -235,24 +280,20 @@ struct ProviderTrade {
     t: String,
 }
 
-fn parse_trade(payload: Latest, now: DateTime<Utc>) -> Result<Trade, String> {
-    if payload.symbol != "VOO" {
-        return Err("Alpaca returned a different symbol.".into());
-    }
-    let record = payload
-        .trade
-        .ok_or("Alpaca returned no IEX trade for VOO.")?;
-    let time = record
-        .t
-        .parse::<DateTime<Utc>>()
-        .map_err(|_| "Alpaca returned an invalid trade time.")?;
-    if time > now + TimeDelta::minutes(1) {
-        return Err("Alpaca returned a trade time in the future.".into());
-    }
-    Ok(Trade {
-        price: market_price(&record.p).map_err(|_| "Alpaca returned an invalid VOO price.")?,
-        traded_at: time.to_rfc3339(),
-    })
+fn parse_trades(mut payload: Latest, symbols: &[&str], now: DateTime<Utc>) -> Trades {
+    symbols
+        .iter()
+        .filter_map(|&symbol| {
+            let record: ProviderTrade =
+                serde_json::from_value(payload.trades.remove(symbol)?).ok()?;
+            let traded_at = record.t.parse::<DateTime<Utc>>().ok()?;
+            if traded_at > now + TimeDelta::minutes(1) {
+                return None;
+            }
+            let price = market_price(&record.p).ok()?;
+            Some((symbol.to_owned(), Trade { price, traded_at }))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -266,28 +307,114 @@ mod tests {
             key_id: "fixture-id".into(),
             secret: "fixture-secret".into(),
         };
-        let request = build_request(&Client::new(), &key).unwrap();
+        let request = build_request(&Client::new(), &key, &["AAPL", "QQQ", "VOO"]).unwrap();
         assert_eq!(request.method(), reqwest::Method::GET);
-        assert_eq!(
-            request.url().as_str(),
-            "https://data.alpaca.markets/v2/stocks/VOO/trades/latest?feed=iex"
-        );
+        assert_eq!(request.url().host_str(), Some("data.alpaca.markets"));
+        assert_eq!(request.url().path(), "/v2/stocks/trades/latest");
+        let query: BTreeMap<_, _> = request.url().query_pairs().collect();
+        assert_eq!(query["feed"], "iex");
+        assert_eq!(query["symbols"], "AAPL,QQQ,VOO");
         assert!(request.headers()["apca-api-key-id"].is_sensitive());
         assert!(request.headers()["apca-api-secret-key"].is_sensitive());
     }
 
     #[test]
-    fn checks_symbol_time_and_exact_price() {
+    fn parses_valid_trades_when_other_tickers_have_missing_or_invalid_data() {
         let now = "2026-12-18T17:00:00Z".parse().unwrap();
-        let trade = |symbol: &str, time: &str, amount: &str| {
+        let trade = |time: &str, amount: &str| {
             let price: Number = amount.parse().unwrap();
-            serde_json::from_value(json!({"symbol":symbol,"trade":{"p":price,"t":time}})).unwrap()
+            json!({"p":price,"t":time})
         };
-        let valid = trade("VOO", "2026-12-18T16:59:58.320001Z", "670.012345");
-        assert_eq!(parse_trade(valid, now).unwrap().price, Price(670_012_345));
-        assert!(parse_trade(trade("SPY", "2026-12-18T16:59:58Z", "670"), now).is_err());
-        assert!(parse_trade(trade("VOO", "2026-12-20T16:59:58Z", "670"), now).is_err());
-        assert!(parse_trade(trade("VOO", "2026-12-18T16:59:58Z", "-1"), now).is_err());
+        let time = "2026-12-18T16:59:58.320001Z";
+        let latest = serde_json::from_value(json!({"trades": {
+            "AAPL": trade(time, "240.105"),
+            "VOO": trade(time, "670.012345"),
+            "SPY": trade(time, "680"),
+            "QQQ": trade("2026-12-20T16:59:58Z", "700"),
+            "VTI": trade(time, "-1"),
+            "MSFT": null,
+            "TSLA": {"p": "invalid", "t": time},
+        }}))
+        .unwrap();
+        let trades = parse_trades(
+            latest,
+            &["AAPL", "VOO", "QQQ", "VTI", "MSFT", "TSLA", "XYZ"],
+            now,
+        );
+        assert_eq!(trades.len(), 2);
+        assert_eq!(trades["AAPL"].price, Price(240_105_000));
+        assert_eq!(trades["VOO"].price, Price(670_012_345));
+        assert_eq!(
+            trades["VOO"].traded_at,
+            time.parse::<DateTime<Utc>>().unwrap()
+        );
+    }
+
+    #[test]
+    fn refreshes_added_tickers_and_retires_removed_quotes_without_losing_newer_trades() {
+        let voo = BTreeSet::from(["VOO".to_owned()]);
+        let aapl = BTreeSet::from(["AAPL".to_owned()]);
+        let both = voo.union(&aapl).cloned().collect();
+        let mut cache = Cache::default();
+        cache.status.connected = true;
+        assert!(!cache.should_refresh(&BTreeSet::new(), Instant::now()));
+        assert!(cache.should_refresh(&voo, Instant::now()));
+        let trade = Trade {
+            price: Price(670_012_345),
+            traded_at: "2026-12-18T16:59:58Z".parse().unwrap(),
+        };
+        cache.save_refresh(voo, BTreeMap::from([("VOO".into(), trade.clone())]), None);
+        assert!(cache.should_refresh(&both, Instant::now()));
+        let older = Trade {
+            price: Price(660_000_000),
+            traded_at: trade.traded_at - TimeDelta::seconds(20),
+        };
+        cache.save_refresh(
+            both.clone(),
+            BTreeMap::from([("VOO".into(), older), ("AAPL".into(), trade)]),
+            None,
+        );
+        assert_eq!(cache.status.trades["VOO"].price, Price(670_012_345));
+        assert!(!cache.should_refresh(&aapl, Instant::now()));
+        assert!(!cache.status.trades.contains_key("VOO"));
+        cache.save_refresh(aapl.clone(), Trades::new(), Some("Test throttling".into()));
+        assert!(!cache.should_refresh(&both, Instant::now()));
+        assert!(cache.should_refresh(&aapl, Instant::now() + RETRY_INTERVAL));
+        assert!(cache.status.trades.contains_key("AAPL"));
+    }
+
+    #[test]
+    fn market_watch_changes_survive_reopening_the_workspace() {
+        use super::super::{change, pricing::Prices, Change};
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workspace.sqlite");
+        let workspace = Workspace::open(&path).unwrap();
+        assert_eq!(
+            watched_symbols(&workspace).unwrap(),
+            BTreeSet::from(["VOO".into()])
+        );
+        for (symbol, enabled) in [
+            (" qqq ", true),
+            ("QQQ", true),
+            ("AAPL", true),
+            ("VOO", false),
+        ] {
+            change(
+                &workspace,
+                Prices::new(),
+                Change::Track {
+                    symbol: symbol.into(),
+                    enabled,
+                },
+            )
+            .unwrap();
+        }
+        drop(workspace);
+        let reopened = Workspace::open(&path).unwrap();
+        assert_eq!(
+            watched_symbols(&reopened).unwrap(),
+            BTreeSet::from(["AAPL".into(), "QQQ".into()])
+        );
     }
 
     #[test]

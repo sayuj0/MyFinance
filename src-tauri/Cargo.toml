@@ -1,6 +1,6 @@
 [package]
 name = "myfinance"
-version = "0.7.8"
+version = "0.7.9"
 description = "MyFinance local financial planning desktop application"
 edition = "2021"
 publish = false
@@ -13,7 +13,7 @@ argon2 = "0.5"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
 base64 = "0.22"
 chacha20poly1305 = "0.10"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 futures-util = "0.3"
 getrandom = "0.4"
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }

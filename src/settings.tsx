@@ -100,7 +100,7 @@ function IntradaySettings() {
       const next = await invoke<IntradayStatus>("investment_configure_intraday", { credentials });
       setStatus(next);
       setResult({
-        text: next.warning ?? (next.connected ? "VOO intraday feed connected." : "Alpaca credentials removed."),
+        text: next.warning ?? (next.connected ? "Alpaca credentials saved." : "Alpaca credentials removed."),
         error: !!next.warning,
       });
     } catch (failure) {
@@ -113,9 +113,9 @@ function IntradaySettings() {
   return <section className="surface settings-surface" aria-label="Alpaca IEX market data">
     <div className="surface-heading">
       <span className="tile-icon"><Activity size={19} /></span>
-      <div><h2>VOO intraday prices</h2><p>{status?.connected ? "Alpaca credentials saved" : "Free with an Alpaca Paper Only account"}</p></div>
+      <div><h2>Intraday market prices</h2><p>{status?.connected ? "Alpaca credentials saved" : "Free with an Alpaca Paper Only account"}</p></div>
     </div>
-    <p>Market Watch shows the latest VOO trade from the IEX exchange. Hour-to-hour prices can differ across exchanges. MyFinance uses the key for market data only.</p>
+    <p>Market Watch shows the latest IEX trades for your watched U.S. stocks and ETFs. Trade times and prices can differ across exchanges. MyFinance uses the key for market data only.</p>
     <form onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
