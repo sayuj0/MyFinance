@@ -1,10 +1,21 @@
 # MyFinance
 
-MyFinance is a local Windows desktop application for personal financial planning. Its Overview uses recorded income, expenses, assets, loans, and investment activity for financial summaries.
+MyFinance is a local-first Windows desktop app for personal financial planning. It brings paychecks, expenses, assets, loans, savings goals, and investments into one customizable dashboard. The desktop shell uses **Tauri**, the interface uses **React and TypeScript**, and **Rust and SQLite** handle financial calculations and local persistence.
+
+![MyFinance Overview showing a net worth chart, asset and liability breakdown, and summary cards using synthetic data](docs/myfinance-overview.png)
+
+*Overview with synthetic financial data.*
+
+## Highlights
+
+- **Overview and planning.** Inspect net worth history, arrange dashboard widgets, and compare what-if scenarios for debt payoff, major purchases, and savings.
+- **Market data.** View intraday VOO trades from Alpaca’s free IEX feed alongside end-of-day prices and benchmark history from Massive. Each feed uses your own credentials.
+- **Luna-assisted setup.** The assistant asks for the information needed to fill in the workspace. Sharing saved financial data and applying changes each require a separate local approval. Public web research depends on the connected ChatGPT account’s search support. [Verification notes](TESTING.md)
+- **Local storage.** Financial records live in SQLite. Windows protects saved provider credentials, and exportable backups are passphrase-encrypted. [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
 
 ## Install and launch
 
-Run the x64 setup executable under `src-tauri/target/release/bundle/nsis`. Setup installs for the current Windows user and provides Start menu and desktop shortcuts. The installer carries the Evergreen WebView2 offline package. MyFinance launches directly from its own executable.
+Build the Windows installer using the commands below. The x64 setup executable is written to `src-tauri/target/release/bundle/nsis`. Setup installs for the current Windows user and provides Start menu and desktop shortcuts. The installer includes the Evergreen WebView2 offline package.
 
 ## Workspace and settings
 
