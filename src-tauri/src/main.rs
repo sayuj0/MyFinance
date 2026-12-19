@@ -39,6 +39,7 @@ struct AppState {
     workspace: Arc<Workspace>,
     market: Result<wealth::pricing::MarketCache, String>,
     market_connection: wealth::connection::MarketConnection,
+    intraday_feed: wealth::intraday::IntradayFeed,
     _instance_lock: File,
 }
 
@@ -281,6 +282,34 @@ async fn investment_auto_refresh(state: State<'_, AppState>) -> Result<bool, Str
         .market_connection
         .refresh(&state.workspace, state.market()?, &state.client)
         .await
+}
+
+#[tauri::command]
+fn investment_intraday_status(
+    state: State<'_, AppState>,
+) -> Result<wealth::intraday::Status, String> {
+    state.intraday_feed.status()
+}
+
+#[tauri::command]
+async fn investment_configure_intraday(
+    state: State<'_, AppState>,
+    credentials: Option<wealth::intraday::Credentials>,
+) -> Result<wealth::intraday::Status, String> {
+    let configured = credentials.is_some();
+    let status = state.intraday_feed.configure(credentials)?;
+    if configured {
+        state.intraday_feed.refresh(&state.client).await
+    } else {
+        Ok(status)
+    }
+}
+
+#[tauri::command]
+async fn investment_voo_trade(
+    state: State<'_, AppState>,
+) -> Result<wealth::intraday::Status, String> {
+    state.intraday_feed.refresh(&state.client).await
 }
 
 #[tauri::command]
@@ -707,6 +736,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
             let market = wealth::pricing::MarketCache::open(&data.join("market_cache.sqlite"));
             let market_connection =
                 wealth::connection::MarketConnection::new(data.join("massive.dpapi"));
+            let intraday_feed = wealth::intraday::IntradayFeed::new(data.join("alpaca.dpapi"));
             let workspace = Arc::new(
                 Workspace::open(&data.join("workspace.sqlite")).map_err(std::io::Error::other)?,
             );
@@ -718,6 +748,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
                 workspace,
                 market,
                 market_connection,
+                intraday_feed,
                 _instance_lock: instance_lock,
             });
             Ok(())
@@ -759,6 +790,9 @@ fn run(rehearsal_data: Option<PathBuf>) {
             investment_market_status,
             investment_configure_market,
             investment_auto_refresh,
+            investment_intraday_status,
+            investment_configure_intraday,
+            investment_voo_trade,
             investment_clear_cache,
             finance_load,
             finance_change,

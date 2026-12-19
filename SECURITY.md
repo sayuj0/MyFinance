@@ -3,6 +3,7 @@
 - MyFinance uses the Windows app-data directory for its synthetic database and redacted test checks. Git contains source code, lockfiles, and synthetic test fixtures.
 - OAuth authorization uses the default browser, PKCE, state, nonce, a temporary IPv4 loopback listener, and validation against OpenAI’s JWKS. DPAPI and atomic replacement protect the persisted token record. Auth tokens never cross Tauri IPC.
 - Massive keys are entered in local password fields and cleared from the forms. The optional remembered key is protected by Windows DPAPI in a separate app-data file. Requests send the key in the authorization header to the fixed Massive host. Workspace archives and diagnostics exclude the saved key.
+- Alpaca credentials use a separate Windows-protected file. MyFinance sends them only to Alpaca’s market-data host for the VOO IEX latest-trade endpoint. Workspace archives and diagnostics exclude the credentials. Intraday values stay in memory for display.
 - The assistant can read the fixed synthetic summary or return a typed proposal. Approval and undo are local controls, and their database updates share a transaction with their audit entries.
 - The release frontend uses a content security policy. Tauri IPC capabilities are restricted to the application, with dedicated outbound functions for the cited Vanguard domain and ChatGPT usage settings.
 

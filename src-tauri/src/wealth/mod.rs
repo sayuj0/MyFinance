@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod connection;
+pub mod intraday;
 pub mod ledger;
 pub mod pricing;
 pub mod retirement;

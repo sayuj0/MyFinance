@@ -5,6 +5,7 @@ import { ChoiceField, DateField, FinanceDialog, Metrics, TextField, fieldText } 
 import type { Remove } from "./finance-forms";
 import { formatSnapshotDate, localDate } from "./overview-data";
 import { displayError } from "./workspace";
+import { LiveVooPrice } from "./intraday";
 import { AllocationChart, InvestmentChart } from "./wealth-charts";
 import { DecimalField, HoldingsView } from "./wealth-holdings";
 import { RetirementView } from "./wealth-retirement";
@@ -98,6 +99,7 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
         <button className="action" onClick={() => setEditor("watch")}>Track a symbol</button>
         <button className="action primary" onClick={() => setPricing(true)}><RefreshCw size={15} /> Fetch prices</button>
       </div></div>
+      {!privateView && data.market.watch.some(({ symbol }) => symbol === "VOO") && <LiveVooPrice />}
       <PriceTable securities={data.securities} privateView={privateView} untrack={(security) => remove("Stop tracking this security?",
         `Remove ${security.symbol} from Market Watch. Its ledger activity and prices can still be used.`,
         () => change({ kind: "track", symbol: security.symbol, enabled: false }))} />

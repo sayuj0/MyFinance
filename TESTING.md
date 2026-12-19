@@ -1,5 +1,9 @@
 # Testing
 
+## Free VOO intraday feed in 0.7.8
+
+All 57 release tests and ten native Windows workflow groups passed. The Alpaca tests verify the read-only IEX request, exact price parsing, trade timestamps, and protected credential storage and removal. A local production-frontend check displayed a synthetic intraday quote and the separate end-of-day price, then hid the intraday card when privacy mode was enabled. A live check requires the user's Alpaca paper API credentials.
+
 ## Massive session dates in 0.7.7
 
 All 54 release tests and nine native workflow groups passed. Coverage includes the December 2026 overnight timestamp change, the legacy cache migration, and retrying when a request returns only older bars. Historical test cases cover both standard and daylight time in New York. [Massive daily bar format](https://massive.com/docs/rest/stocks/aggregates/custom-bars)

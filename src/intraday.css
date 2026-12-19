@@ -1,0 +1,21 @@
+.live-voo {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px 12px;
+  background: linear-gradient(115deg, #63409640, #23173445);
+}
+.live-voo-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.live-voo-main h3 { font-size: 13px; }
+.live-voo-main div > span, .live-voo > p, .live-voo-setup { color: var(--muted); font-size: 11px; }
+.live-voo-main strong {
+  margin-left: auto;
+  font-size: clamp(18px, 2vw, 25px);
+  font-weight: 570;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.live-voo > p { margin-top: 2px; }

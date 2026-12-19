@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowDownToLine, Bot, Database, KeyRound, LockKeyhole, RotateCcw, Settings2, X } from "lucide-react";
+import { Activity, ArrowDownToLine, Bot, Database, KeyRound, LockKeyhole, RotateCcw, Settings2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { assistantScopes } from "./assistant";
@@ -9,6 +9,7 @@ import {
 } from "./workspace";
 import type { Connection, Model, PreferenceChange, RestoreResult, WorkspaceStatus } from "./workspace";
 import type { MarketConnectionStatus } from "./wealth-data";
+import type { IntradayStatus } from "./intraday";
 
 export type SettingsTab = "workspace" | "ai" | "market" | "backup" | "diagnostics";
 type ActionResult = { text: string; error?: boolean };
@@ -71,7 +72,7 @@ export function Settings({
         <AiSettings preferred={preferences.preferredModel} update={update} connection={connection} onConnection={onConnection} />
         <AssistantPermissions />
       </>}
-      {tab === "market" && <MarketSettings />}
+      {tab === "market" && <div className="finance-stack"><IntradaySettings /><MarketSettings /></div>}
       {tab === "backup" && <BackupSettings onRestore={onRestore} />}
       {tab === "diagnostics" && <Diagnostics
         preferredModel={preferences.preferredModel}
@@ -80,6 +81,63 @@ export function Settings({
       />}
     </>
   );
+}
+
+function IntradaySettings() {
+  const [status, setStatus] = useState<IntradayStatus>();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ActionResult>();
+
+  useEffect(() => {
+    void invoke<IntradayStatus>("investment_intraday_status").then(
+      setStatus, (error) => setResult({ text: displayError(error), error: true }));
+  }, []);
+
+  async function configure(credentials: { keyId: string; secret: string } | null) {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      const next = await invoke<IntradayStatus>("investment_configure_intraday", { credentials });
+      setStatus(next);
+      setResult({
+        text: next.warning ?? (next.connected ? "VOO intraday feed connected." : "Alpaca credentials removed."),
+        error: !!next.warning,
+      });
+    } catch (failure) {
+      setResult({ text: displayError(failure), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="surface settings-surface" aria-label="Alpaca IEX market data">
+    <div className="surface-heading">
+      <span className="tile-icon"><Activity size={19} /></span>
+      <div><h2>VOO intraday prices</h2><p>{status?.connected ? "Alpaca credentials saved" : "Free with an Alpaca Paper Only account"}</p></div>
+    </div>
+    <p>Market Watch shows the latest VOO trade from the IEX exchange. Hour-to-hour prices can differ across exchanges. MyFinance uses the key for market data only.</p>
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const keyId = String(values.get("keyId") ?? "").trim();
+      const secret = String(values.get("secret") ?? "").trim();
+      if (!keyId || !secret) return;
+      event.currentTarget.reset();
+      void configure({ keyId, secret });
+    }}>
+      <label className="field">Alpaca paper API key ID
+        <input type="password" name="keyId" autoComplete="off" maxLength={256} required />
+      </label>
+      <label className="field">Alpaca paper API secret
+        <input type="password" name="secret" autoComplete="off" maxLength={256} required />
+      </label>
+      <div className="actions">
+        <button type="submit" className="action primary" disabled={busy}>{status?.connected ? "Replace Alpaca credentials" : "Save Alpaca connection"}</button>
+        {status?.connected && <button type="button" className="action" disabled={busy} onClick={() => void configure(null)}>Remove Alpaca connection</button>}
+      </div>
+    </form>
+    <Result result={result} />
+  </section>;
 }
 
 function MarketSettings() {

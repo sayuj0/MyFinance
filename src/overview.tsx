@@ -23,6 +23,7 @@ import type { LayoutItem, OverviewData, Size, Snapshot } from "./overview-data";
 import type { Route, View } from "./navigation";
 import type { SettingsTab } from "./settings";
 import { displayError } from "./workspace";
+import { LiveVooPrice } from "./intraday";
 import "./overview.css";
 
 type Destination = { page: Route; view?: View; settings?: SettingsTab };
@@ -427,12 +428,14 @@ function WidgetBody({ id, snapshot, snapshots, privateView, core, market, planni
     <AllocationChart values={market.portfolio.allocation} privateView={privateView} />
     {market.portfolio.unpriced > 0 && <p>Allocation uses priced holdings and cash.</p>}
   </>;
-  if (id === "markets") return market.watch.length ? <ul className="dashboard-commitments">
+  if (id === "markets") return market.watch.length ? <>
+    {!privateView && market.watch.some(({ symbol }) => symbol === "VOO") && <LiveVooPrice />}
+    <ul className="dashboard-commitments">
     {market.watch.slice(0, 5).map(({ symbol, quote }) => <li key={symbol}>
       <span>{symbol}<small>{quote ? `${formatSnapshotDate(quote.date)} · ${quote.retrievedAt ? "EOD" : "Manual"}${quote.stale ? " · Stale" : ""}` : "No price"}</small></span>
       <strong>{unitPrice(quote?.price, privateView)}</strong>
     </li>)}
-  </ul> : <p>No symbols on the watchlist.</p>;
+    </ul></> : <p>No symbols on the watchlist.</p>;
   return <>
     {widget.metrics && <dl className="widget-metrics">{widget.metrics.map((metric, index) =>
       <div key={metric}><dt>{metric}</dt><dd className={!privateView && (id === "portfolio" && index > 0 || id === "cash-flow" && index === 2) ? amountTone(values[index]) : undefined}

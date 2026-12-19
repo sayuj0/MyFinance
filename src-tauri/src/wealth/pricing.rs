@@ -354,7 +354,7 @@ pub struct FetchResult {
     latest_session: String,
 }
 
-fn market_price(value: &Number) -> Result<Price, String> {
+pub(super) fn market_price(value: &Number) -> Result<Price, String> {
     let invalid = "Massive returned a price outside the supported USD precision or range.";
     let repr = value.to_string();
     let (mantissa, exponent) = repr
