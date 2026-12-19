@@ -1,5 +1,12 @@
 # Testing
 
+## Final Windows regression for 0.7.5
+
+- The TypeScript production build and release Clippy passed. All 49 automated tests passed, including SQLite migration, financial calculations, investment history, assistant approval and undo, and encrypted archive rejection and recovery.
+- Eight native Windows checks passed using a fresh synthetic workspace. The checks covered Overview, chart inspection, saved widget layouts, keyboard navigation, finances, debt, investments and retirement, savings and vacations, planning and the calendar, the notification inbox, model selection, privacy, and encrypted backup and restore. Manual investment price and cash activity saves were verified against the backend. Windows acknowledged three synthetic reminders through the notification plugin. Visual system toast display was outside the check.
+- Live ChatGPT returned Luna in the model catalog and passed guided setup, scoped data sharing, and local save approval with synthetic records. Public research failed because the connected service returned no completed web search. A second diagnostic received the same outcome with automatic selection and HTTP 400 with preview search.
+- The Investments page fetched 500 live VOO daily bars from Massive into the isolated test cache. The approved key was entered directly in the app.
+
 ## Phase 5
 
 The optimized Rust suite checks schema 6 migration, dated currency conversion, cent-rounded financing, scenario isolation, funding deadlines, emergency reserves, paycheck allocations, tax estimates, and persisted inbox dismissal. The synthetic Windows rehearsal checks the savings pages, emergency reserve preview, vacation estimates, scenario comparison, tax planner, paycheck allocation, calendar, and notification inbox.
