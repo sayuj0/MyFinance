@@ -1,12 +1,12 @@
 use super::ledger::{ticker, Price};
 use crate::finance::amounts::{round, MAX_MINOR};
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc, Weekday};
+use chrono::{DateTime, Datelike, Days, Months, NaiveDate, NaiveDateTime, Timelike, Utc, Weekday};
 use reqwest::Client;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::Path,
     sync::Mutex,
     time::{Duration, Instant},
@@ -44,6 +44,25 @@ pub struct PriceView {
 
 pub type Series = BTreeMap<NaiveDate, Mark>;
 pub type Prices = BTreeMap<(String, bool), Series>;
+pub const REQUEST_LIMIT: usize = 5;
+pub const KEY_REJECTED: &str =
+    "Massive did not authorize this price request. Check your key and Stocks plan.";
+pub const RATE_LIMITED: &str = "Massive's rate limit was reached. Wait before trying again.";
+pub const LOCAL_LIMIT: &str =
+    "The five-request market limit has been reached. Try again in a minute.";
+
+pub fn validated_key(key: &str) -> Result<&str, String> {
+    let key = key.trim();
+    if key.is_empty()
+        || key.len() > 256
+        || !key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return Err("Enter a valid Massive Stocks API key in the app.".into());
+    }
+    Ok(key)
+}
 
 fn db_error(_: rusqlite::Error) -> String {
     "The local market price cache could not complete the operation.".into()
@@ -87,13 +106,31 @@ impl MarketCache {
         {
             recent.pop_front();
         }
-        if recent.len() >= 5 {
-            return Err(
-                "The five-request market limit has been reached. Try again in a minute.".into(),
-            );
+        if recent.len() >= REQUEST_LIMIT {
+            return Err(LOCAL_LIMIT.into());
         }
         recent.push_back(now);
         Ok(())
+    }
+
+    pub fn due(
+        &self,
+        now: DateTime<Utc>,
+        mut targets: BTreeSet<(String, bool)>,
+    ) -> Result<BTreeSet<(String, bool)>, String> {
+        let db = self.db.lock().map_err(|_| "The market cache is busy.")?;
+        let mut query = db
+            .prepare("SELECT symbol, split_adjusted FROM fetched WHERE through_date >= ?1")
+            .map_err(db_error)?;
+        let fresh = query
+            .query_map([available_through(now).to_string()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(db_error)?;
+        for item in fresh {
+            targets.remove(&item.map_err(db_error)?);
+        }
+        Ok(targets)
     }
 
     pub fn read(&self) -> Result<Prices, String> {
@@ -145,18 +182,10 @@ impl MarketCache {
         benchmark: bool,
     ) -> Result<FetchResult, String> {
         let symbol = ticker(symbol)?;
-        let key = key.trim();
-        if key.is_empty()
-            || key.len() > 256
-            || !key
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        {
-            return Err("Enter a valid Massive Stocks API key in the app.".into());
-        }
+        let key = validated_key(key)?;
         let _guard = self.network.lock().await;
         let now = Utc::now();
-        let last = eastern_date(now) - Days::new(1);
+        let last = available_through(now);
         let start = last
             .checked_sub_months(Months::new(24))
             .ok_or("Invalid market history window.")?
@@ -171,7 +200,10 @@ impl MarketCache {
                 )
                 .optional()
                 .map_err(db_error)?;
-            if prior.as_deref() == Some(last.to_string().as_str()) {
+            if prior
+                .as_deref()
+                .is_some_and(|date| date >= last.to_string().as_str())
+            {
                 return Ok(FetchResult {
                     symbol,
                     downloaded: 0,
@@ -195,15 +227,8 @@ impl MarketCache {
             .map_err(|_| "Massive is unavailable. Saved prices remain available.")?;
         match response.status().as_u16() {
             200 => {}
-            401 | 403 => {
-                return Err(
-                    "Massive did not authorize this price request. Check your key and Stocks plan."
-                        .into(),
-                )
-            }
-            429 => {
-                return Err("Massive's rate limit was reached. Wait before trying again.".into())
-            }
+            401 | 403 => return Err(KEY_REJECTED.into()),
+            429 => return Err(RATE_LIMITED.into()),
             status => {
                 return Err(format!(
                     "Massive returned HTTP {status}. Saved prices remain available."
@@ -295,7 +320,7 @@ fn daily_sessions(
 pub struct FetchResult {
     symbol: String,
     downloaded: usize,
-    used_cache: bool,
+    pub used_cache: bool,
 }
 
 fn market_price(value: &Number) -> Result<Price, String> {
@@ -324,7 +349,7 @@ fn market_price(value: &Number) -> Result<Price, String> {
     Ok(Price(scaled as i64))
 }
 
-fn eastern_date(instant: DateTime<Utc>) -> NaiveDate {
+fn eastern_time(instant: DateTime<Utc>) -> NaiveDateTime {
     let year = instant.year();
     let sunday = |month, hour| {
         let first = NaiveDate::from_ymd_opt(year, month, 1).expect("valid month");
@@ -334,12 +359,56 @@ fn eastern_date(instant: DateTime<Utc>) -> NaiveDate {
         day.and_hms_opt(hour, 0, 0).expect("valid time").and_utc()
     };
     let daylight = instant >= sunday(3, 7) && instant < sunday(11, 6);
-    (instant - chrono::TimeDelta::hours(if daylight { 4 } else { 5 })).date_naive()
+    (instant - chrono::TimeDelta::hours(if daylight { 4 } else { 5 })).naive_utc()
+}
+
+fn eastern_date(instant: DateTime<Utc>) -> NaiveDate {
+    eastern_time(instant).date()
+}
+
+fn available_through(now: DateTime<Utc>) -> NaiveDate {
+    let time = eastern_time(now);
+    let mut date = time.date();
+    // Massive publishes Basic daily bars at 8:15 PM Eastern. Allow a short delivery buffer.
+    if time.hour() * 60 + time.minute() < 20 * 60 + 30 {
+        date -= chrono::TimeDelta::days(1);
+    }
+    while matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
+        date -= chrono::TimeDelta::days(1);
+    }
+    date
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_uses_published_eastern_sessions_and_skips_fresh_targets() {
+        let time = |value: &str| value.parse::<DateTime<Utc>>().unwrap();
+        let before = time("2026-07-14T00:20:00Z");
+        let after = time("2026-07-14T00:31:00Z");
+        assert_eq!(available_through(before).to_string(), "2026-07-10");
+        assert_eq!(available_through(after).to_string(), "2026-07-13");
+        assert_eq!(
+            available_through(time("2026-12-20T02:00:00Z")).to_string(),
+            "2026-12-18"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = MarketCache::open(&dir.path().join("market.sqlite")).unwrap();
+        cache
+            .db
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO fetched VALUES ('VOO',0,'2026-07-13')", [])
+            .unwrap();
+        let targets = BTreeSet::from([("VOO".into(), false), ("VOO".into(), true)]);
+        assert_eq!(
+            cache.due(after, targets).unwrap(),
+            BTreeSet::from([("VOO".into(), true)])
+        );
+    }
 
     #[test]
     fn daily_bars_use_eastern_sessions_and_exact_price_micros() {

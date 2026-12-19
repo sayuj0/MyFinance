@@ -104,7 +104,11 @@ export function Overview({ detail, privateView, navigate }: {
     setError(undefined);
     void invoke<OverviewData>("overview_load").then(setData, (failure) => setError(displayError(failure)));
   }
-  useEffect(refresh, []);
+  useEffect(() => {
+    refresh();
+    window.addEventListener("market-prices-updated", refresh);
+    return () => window.removeEventListener("market-prices-updated", refresh);
+  }, []);
   useEffect(() => { setDraft(undefined); }, [detail]);
 
   function change(id: string, fields: Partial<Pick<LayoutItem, "hidden" | "size">>) {

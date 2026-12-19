@@ -9,7 +9,7 @@ import { AllocationChart, InvestmentChart } from "./wealth-charts";
 import { DecimalField, HoldingsView } from "./wealth-holdings";
 import { RetirementView } from "./wealth-retirement";
 import { exactDecimal, readWeights, unitPrice, writeWeights } from "./wealth-data";
-import type { Exposure, InvestmentChange, InvestmentData, Security } from "./wealth-data";
+import type { Exposure, InvestmentChange, InvestmentData, MarketConnectionStatus, Security } from "./wealth-data";
 import "./wealth.css";
 
 export function WealthWorkspace({ view, privateView, openAccounts }: {
@@ -25,7 +25,12 @@ export function WealthWorkspace({ view, privateView, openAccounts }: {
     setError(undefined);
     void refresh().catch((failure) => setError(displayError(failure)));
   }
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    const update = () => { if (!changing.current) load(); };
+    window.addEventListener("market-prices-updated", update);
+    return () => window.removeEventListener("market-prices-updated", update);
+  }, []);
 
   async function change(change: InvestmentChange) {
     if (changing.current) throw new Error("An investment change is already saving.");
@@ -108,7 +113,7 @@ function PortfolioView({ data, privateView, change, remove, refresh }: {
           </tr>))}</tbody></table></div>
       </details>}
       <button className="table-action wealth-clear" onClick={() => remove("Clear the Massive price cache?",
-        "Remove downloaded market bars and fetch timestamps. Manual prices and investment activity remain available.",
+        "Remove downloaded market bars and fetch timestamps. If automatic refresh is enabled, MyFinance will fetch new copies on its next check.",
         async () => { await invoke("investment_clear_cache"); await refresh(); })}>Clear Massive cache</button>
     </section>
     {pricing && <MarketFetch choices={data.securities} benchmark={data.benchmark}
@@ -154,8 +159,12 @@ function MarketFetch({ choices, benchmark, refresh, close, batch = [], benchmark
   choices: Security[]; benchmark: string; refresh: () => Promise<void>; close: () => void; batch?: string[]; benchmarkOnly?: boolean;
 }) {
   const [message, setMessage] = useState<string>();
+  const [savedKey, setSavedKey] = useState(false);
   const [scope, setScope] = useState("single");
   const keyInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    void invoke<MarketConnectionStatus>("investment_market_status").then(({ saved }) => setSavedKey(saved), () => {});
+  }, []);
   const symbols = Object.fromEntries(choices.map(({ symbol }) => [symbol, symbol]));
   return <FinanceDialog title={benchmarkOnly ? `Fetch benchmark prices for ${benchmark}` : "Fetch end-of-day market prices"} close={close}
     previewLabel="Fetch prices" preview={async (values) => {
@@ -168,7 +177,7 @@ function MarketFetch({ choices, benchmark, refresh, close, batch = [], benchmark
       try {
         for (const symbol of selected) {
           const result = await invoke<{ symbol: string; downloaded: number; usedCache: boolean }>("investment_fetch_prices",
-            { apiKey: key, symbol, benchmark: benchmarkOnly });
+            { apiKey: key || null, symbol, benchmark: benchmarkOnly });
           if (result.usedCache) cached.push(result.symbol);
           else refreshed.push(result.symbol);
         }
@@ -180,14 +189,15 @@ function MarketFetch({ choices, benchmark, refresh, close, batch = [], benchmark
         }
       }
     }}>
-    <label className="field">Massive Stocks API key<input ref={keyInput} name="apiKey" type="password" maxLength={256} autoComplete="off" required /></label>
+    {savedKey ? <p>Using the Massive key saved in Settings → Market data.</p>
+      : <label className="field">Massive Stocks API key<input ref={keyInput} name="apiKey" type="password" maxLength={256} autoComplete="off" required /></label>}
     {!benchmarkOnly && batch.length > 1 && <ChoiceField name="scope" label="Prices to fetch"
       choices={{ single: "One symbol", batch: "Tracked symbols and open holdings" }} value={scope} onChange={setScope} />}
     {!benchmarkOnly && scope === "single" && <div className="finance-fields">
       <ChoiceField name="symbol" label="Saved symbol" choices={symbols} value={choices.find((choice) => choice.symbol === "VOO")?.symbol} />
       <TextField name="override" label="Or enter another public symbol" />
     </div>}
-    <p>Send the selected tickers and your key to Massive for personal end-of-day data. Prices are cached on this PC. The app stops a batch when it reaches the request limit, and a later fetch can continue with uncached symbols.</p>
+    {!savedKey && <p>To enter your key once and get automatic updates, save it under Settings → Market data.</p>}
     {message && <p className="feedback" role="status">{message}</p>}
   </FinanceDialog>;
 }

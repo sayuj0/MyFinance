@@ -1,5 +1,9 @@
 # Testing
 
+## Automatic market refresh in 0.7.6
+
+All 52 release tests and nine native workflow groups passed. The new checks exercise Windows-protected key storage across reopen, replacing and removing the key, session cutoff and weekend handling, and skipping current cached series. The native check uses a synthetic key and disables provider access. It verifies the one-time Settings setup, a fetch dialog that uses the saved credential, and removal during an automatic refresh.
+
 ## Final Windows regression for 0.7.5
 
 - The TypeScript production build and release Clippy passed. All 49 automated tests passed, including SQLite migration, financial calculations, investment history, assistant approval and undo, and encrypted archive rejection and recovery.

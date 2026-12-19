@@ -52,6 +52,45 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    let refreshing = false;
+    let restartRequested = false;
+    async function refreshMarket() {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        if (await invoke<boolean>("investment_auto_refresh") && active) {
+          window.dispatchEvent(new Event("market-prices-updated"));
+          window.dispatchEvent(new Event("planning-updated"));
+        }
+      } catch {
+        // The cache remains available. Credential issues are shown in Market data settings.
+      } finally {
+        if (active) window.dispatchEvent(new Event("market-status-updated"));
+        refreshing = false;
+        if (active && restartRequested) {
+          restartRequested = false;
+          void refreshMarket();
+        }
+      }
+    }
+    function requestRefresh() {
+      if (refreshing) restartRequested = true;
+      else void refreshMarket();
+    }
+    void refreshMarket();
+    const timer = window.setInterval(refreshMarket, 65_000);
+    window.addEventListener("focus", refreshMarket);
+    window.addEventListener("market-refresh-requested", requestRefresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshMarket);
+      window.removeEventListener("market-refresh-requested", requestRefresh);
+    };
+  }, []);
+
+  useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -342,6 +381,7 @@ function CommandPalette({ close, navigate }: { close: () => void; navigate: Navi
   const entries = [
     ...destinations.map(({ route, label, icon, group, view }) => ({ route, label, icon, group, options: { view } as NavigationOptions })),
     { route: "settings" as const, label: "AI & models", icon: Bot, group: "Settings", options: { settings: "ai" } as NavigationOptions },
+    { route: "settings" as const, label: "Market data", icon: CalendarDays, group: "Settings", options: { settings: "market" } as NavigationOptions },
   ].filter(({ label, group }) => (label + " " + (group ?? "")).toLowerCase().includes(query.trim().toLowerCase()));
 
   useEffect(() => { dialog.current?.showModal(); }, []);

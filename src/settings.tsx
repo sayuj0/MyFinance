@@ -8,14 +8,16 @@ import {
   DEFAULT_MODEL, displayError, modelName, modelPresets,
 } from "./workspace";
 import type { Connection, Model, PreferenceChange, RestoreResult, WorkspaceStatus } from "./workspace";
+import type { MarketConnectionStatus } from "./wealth-data";
 
-export type SettingsTab = "workspace" | "ai" | "backup" | "diagnostics";
+export type SettingsTab = "workspace" | "ai" | "market" | "backup" | "diagnostics";
 type ActionResult = { text: string; error?: boolean };
 type BackupAction = "create" | "restore";
 
 const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: "workspace", label: "Workspace" },
   { id: "ai", label: "AI & models" },
+  { id: "market", label: "Market data" },
   { id: "backup", label: "Backup & restore" },
   { id: "diagnostics", label: "Diagnostics" },
 ];
@@ -69,6 +71,7 @@ export function Settings({
         <AiSettings preferred={preferences.preferredModel} update={update} connection={connection} onConnection={onConnection} />
         <AssistantPermissions />
       </>}
+      {tab === "market" && <MarketSettings />}
       {tab === "backup" && <BackupSettings onRestore={onRestore} />}
       {tab === "diagnostics" && <Diagnostics
         preferredModel={preferences.preferredModel}
@@ -77,6 +80,60 @@ export function Settings({
       />}
     </>
   );
+}
+
+function MarketSettings() {
+  const [status, setStatus] = useState<MarketConnectionStatus>();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ActionResult>();
+  const keyInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const load = () => void invoke<MarketConnectionStatus>("investment_market_status").then(
+      setStatus, (error) => setResult({ text: displayError(error), error: true }));
+    load();
+    window.addEventListener("market-status-updated", load);
+    return () => window.removeEventListener("market-status-updated", load);
+  }, []);
+
+  async function configure(apiKey: string | null) {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      setStatus(await invoke<MarketConnectionStatus>("investment_configure_market", { apiKey }));
+      if (apiKey !== null) window.dispatchEvent(new Event("market-refresh-requested"));
+      setResult({ text: apiKey === null ? "Saved key removed." : "Key saved. Automatic refresh is on." });
+    } catch (failure) {
+      setResult({ text: displayError(failure), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="surface settings-surface" aria-label="Massive market data">
+    <div className="surface-heading">
+      <span className="tile-icon"><KeyRound size={19} /></span>
+      <div><h2>Massive market data</h2><p>{status?.saved ? "Automatic refresh is on" : "Save a key to enable automatic refresh"}</p></div>
+    </div>
+    <p>While MyFinance is open, it checks for new end-of-day prices for your watchlist, holdings, alerts, and benchmark. Windows protects the saved key on this PC.</p>
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const key = keyInput.current?.value.trim();
+      if (!key) return;
+      keyInput.current!.value = "";
+      void configure(key);
+    }}>
+      <label className="field">{status?.saved ? "New Massive Stocks API key" : "Massive Stocks API key"}
+        <input ref={keyInput} type="password" autoComplete="off" maxLength={256} required />
+      </label>
+      <div className="actions">
+        <button type="submit" className="action primary" disabled={busy}>{status?.saved ? "Replace saved key" : "Save key and enable updates"}</button>
+        {status?.saved && <button type="button" className="action" disabled={busy} onClick={() => void configure(null)}>Remove saved key</button>}
+      </div>
+    </form>
+    {status?.warning && <p className="feedback" role="status">{status.warning}</p>}
+    <Result result={result} />
+  </section>;
 }
 
 function AiSettings({ preferred, update, connection, onConnection }: {

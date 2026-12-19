@@ -100,3 +100,4 @@ export function readWeights(text: string): Band[] {
     return { label: label.trim(), bps: Number(exactDecimal(weight, 2, "Allocation percentage")) };
   });
 }
+export type MarketConnectionStatus = { saved: boolean; warning: string | null };

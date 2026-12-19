@@ -38,6 +38,7 @@ struct AppState {
     client: Client,
     workspace: Arc<Workspace>,
     market: Result<wealth::pricing::MarketCache, String>,
+    market_connection: wealth::connection::MarketConnection,
     _instance_lock: File,
 }
 
@@ -241,14 +242,44 @@ fn retirement_preview(
 #[tauri::command]
 async fn investment_fetch_prices(
     state: State<'_, AppState>,
-    api_key: String,
+    api_key: Option<String>,
     symbol: String,
     benchmark: bool,
 ) -> Result<wealth::pricing::FetchResult, String> {
-    let key = Zeroizing::new(api_key);
+    let key = match api_key {
+        Some(key) => Zeroizing::new(key),
+        None => state
+            .market_connection
+            .key()?
+            .ok_or("Save a Massive key in Settings or enter one for this fetch.")?,
+    };
     state
         .market()?
         .fetch(&state.client, &key, &symbol, benchmark)
+        .await
+}
+
+#[tauri::command]
+fn investment_market_status(state: State<'_, AppState>) -> wealth::connection::Status {
+    state.market_connection.status()
+}
+
+#[tauri::command]
+fn investment_configure_market(
+    state: State<'_, AppState>,
+    api_key: Option<String>,
+) -> Result<wealth::connection::Status, String> {
+    let key = api_key.map(Zeroizing::new);
+    state
+        .market_connection
+        .configure(key.as_ref().map(|key| key.as_str()))
+}
+
+#[tauri::command]
+async fn investment_auto_refresh(state: State<'_, AppState>) -> Result<bool, String> {
+    state
+        .market_connection
+        .refresh(&state.workspace, state.market()?, &state.client)
         .await
 }
 
@@ -674,6 +705,8 @@ fn run(rehearsal_data: Option<PathBuf>) {
                 .build()?;
             let auth = Auth::load(data.join("chatgpt.dpapi"));
             let market = wealth::pricing::MarketCache::open(&data.join("market_cache.sqlite"));
+            let market_connection =
+                wealth::connection::MarketConnection::new(data.join("massive.dpapi"));
             let workspace = Arc::new(
                 Workspace::open(&data.join("workspace.sqlite")).map_err(std::io::Error::other)?,
             );
@@ -684,6 +717,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
                 client,
                 workspace,
                 market,
+                market_connection,
                 _instance_lock: instance_lock,
             });
             Ok(())
@@ -722,6 +756,9 @@ fn run(rehearsal_data: Option<PathBuf>) {
             investment_account_history,
             retirement_preview,
             investment_fetch_prices,
+            investment_market_status,
+            investment_configure_market,
+            investment_auto_refresh,
             investment_clear_cache,
             finance_load,
             finance_change,

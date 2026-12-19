@@ -1,4 +1,5 @@
 pub mod analytics;
+pub mod connection;
 pub mod ledger;
 pub mod pricing;
 pub mod retirement;
@@ -217,6 +218,29 @@ pub fn load(workspace: &Workspace, prices: Prices) -> Result<InvestmentData, Str
     load_at(&db, prices, Local::now().date_naive())
 }
 
+pub fn refresh_targets(workspace: &Workspace) -> Result<BTreeSet<(String, bool)>, String> {
+    let db = workspace.connection.lock().map_err(|_| error())?;
+    let mut book = Book::default();
+    for entry in read_entries(&db)? {
+        book.apply(&entry)?;
+    }
+    let mut symbols = strings(&db, "SELECT symbol FROM investment_watchlist")?;
+    symbols.extend(strings(
+        &db,
+        "SELECT DISTINCT json_extract(details, '$.symbol') FROM planning_records WHERE kind = 'marketAlert'",
+    )?);
+    symbols.extend(book.accounts.into_values().flat_map(|account| {
+        account
+            .positions
+            .into_iter()
+            .filter(|(_, position)| position.shares > 0)
+            .map(|(symbol, _)| symbol)
+    }));
+    let mut targets: BTreeSet<_> = symbols.into_iter().map(|symbol| (symbol, false)).collect();
+    targets.insert((benchmark(&db)?, true));
+    Ok(targets)
+}
+
 pub fn overview(
     db: &Connection,
     prices: Prices,
@@ -250,7 +274,11 @@ pub fn overview(
     ))
 }
 
-pub(crate) fn load_at(db: &Connection, prices: Prices, day: NaiveDate) -> Result<InvestmentData, String> {
+pub(crate) fn load_at(
+    db: &Connection,
+    prices: Prices,
+    day: NaiveDate,
+) -> Result<InvestmentData, String> {
     let data = Data::read(db, prices)?;
     let marks = Marks::new(&data.prices, &data.entries);
     let balances = data.balances(&marks, day);

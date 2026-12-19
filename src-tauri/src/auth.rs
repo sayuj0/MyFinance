@@ -555,7 +555,7 @@ fn save(path: &Path, record: &Record) -> Result<(), String> {
     Ok(())
 }
 
-fn dpapi(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn dpapi(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(data.len()).map_err(|_| "The protected connection is too large.")?,
         pbData: data.as_ptr().cast_mut(),
