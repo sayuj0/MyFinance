@@ -567,6 +567,39 @@ fn main() {
     run(None);
 }
 
+#[cfg(windows)]
+fn style_title_bar(handle: windows_sys::Win32::Foundation::HWND, focused: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
+    };
+
+    let colorref = |red: u8, green: u8, blue: u8| u32::from_le_bytes([red, green, blue, 0]);
+    let colors = [
+        (DWMWA_CAPTION_COLOR, colorref(0x13, 0x0d, 0x21)),
+        (DWMWA_TEXT_COLOR, colorref(0xe9, 0xd5, 0xff)),
+        (
+            DWMWA_BORDER_COLOR,
+            if focused {
+                colorref(0x64, 0x3b, 0x88)
+            } else {
+                colorref(0x38, 0x26, 0x4e)
+            },
+        ),
+    ];
+
+    for (attribute, color) in colors {
+        // DWM copies the COLORREF during the call. Older Windows versions keep their native frame.
+        unsafe {
+            DwmSetWindowAttribute(
+                handle,
+                attribute as u32,
+                (&color as *const u32).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+    }
+}
+
 fn run(rehearsal_data: Option<PathBuf>) {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -583,14 +616,24 @@ fn run(rehearsal_data: Option<PathBuf>) {
         builder
     };
     builder
+        .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if let (tauri::WindowEvent::Focused(focused), Ok(handle)) = (event, window.hwnd()) {
+                style_title_bar(handle.0, *focused);
+            }
+        })
         .setup(move |app| {
-            let data = match rehearsal_data {
-                Some(path) => {
-                    if let Some(window) = app.get_webview_window("main") {
-                        window.set_title("MyFinance - Synthetic verification")?;
-                    }
-                    path
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                if let Ok(handle) = window.hwnd() {
+                    style_title_bar(handle.0, window.is_focused().unwrap_or(false));
                 }
+                if rehearsal_data.is_some() {
+                    window.set_title("MyFinance - Synthetic verification")?;
+                }
+            }
+            let data = match rehearsal_data {
+                Some(path) => path,
                 None => app.path().app_local_data_dir()?,
             };
             fs::create_dir_all(&data)?;

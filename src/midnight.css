@@ -37,16 +37,8 @@
 .brand-row { padding: 16px 10px 12px 13px; }
 .brand { font-size: 17px; gap: 9px; }
 .brand-icon {
-  position: relative; display: grid; place-items: center;
-  background: linear-gradient(140deg, #54298a, #241638);
-  color: #eedcff; border: 1px solid #c69dff88; border-radius: 11px;
-  box-shadow: inset 0 1px #fbf1ff28;
+  display: block; flex: none;
 }
-.brand-icon i, .brand-icon i:nth-child(2) {
-  position: absolute; width: 13px; height: 13px; border: 1.5px solid currentColor;
-  border-radius: 3px; background: transparent; transform: rotate(45deg) translate(-2px, -2px);
-}
-.brand-icon i:nth-child(2) { transform: rotate(45deg) translate(2px, 2px); opacity: .48; }
 .nav-list { padding: 10px 8px; }
 .nav-button { min-height: 39px; gap: 10px; }
 .nav-button[aria-current="page"] {

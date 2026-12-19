@@ -24,6 +24,7 @@ import { Settings } from "./settings";
 import type { SettingsTab } from "./settings";
 import { DEFAULT_MODEL, displayError } from "./workspace";
 import type { Connection, PreferenceChange, WorkspaceStatus } from "./workspace";
+import myFinanceMark from "./myfinance-mark.png";
 import "./style.css";
 import "./midnight.css";
 
@@ -105,7 +106,7 @@ function App() {
       <aside className="sidebar" aria-label="MyFinance navigation">
         <div className="brand-row">
           <button className="brand" onClick={() => navigate("overview")} aria-label="MyFinance overview">
-            <span className="brand-icon" aria-hidden="true"><i /><i /></span>
+            <img className="brand-icon" src={myFinanceMark} alt="" width={35} height={35} />
             <span className="brand-text">MyFinance</span>
           </button>
           <button className="icon-button sidebar-collapse" title={compact ? "Expand sidebar" : "Collapse sidebar"}

@@ -41,7 +41,7 @@ svg { flex-shrink: 0; }
   background: transparent;
 }
 .brand { display: flex; align-items: center; gap: 9px; padding: 0; font-weight: 650; font-size: 18px; letter-spacing: -.045em; }
-.brand-icon, .tile-icon {
+.tile-icon {
   width: 35px;
   height: 35px;
   border-radius: 9px;
@@ -51,13 +51,6 @@ svg { flex-shrink: 0; }
   background: #30213e;
   border: 1px solid #452f59;
 }
-.brand-icon {
-  display: flex; align-items: center; justify-content: center; gap: 2px; overflow: hidden;
-  color: #191121; background: var(--accent); border: none; border-radius: 10px;
-}
-.brand-icon i { display: block; width: 4px; height: 11px; background: currentColor; transform: skewY(-30deg); }
-.brand-icon i:nth-child(2) { height: 17px; }
-.brand-icon i:nth-child(3) { height: 22px; }
 .icon-button { display: inline-grid; place-items: center; padding: 0; min-width: 33px; height: 33px; border-radius: 7px; color: var(--muted); }
 .icon-button:hover:not(:disabled), .icon-button[aria-pressed="true"] { background: var(--raised); color: var(--accent); }
 .nav-list { display: grid; gap: 5px; padding: 14px 12px; }
