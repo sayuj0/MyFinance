@@ -568,6 +568,28 @@ fn main() {
 }
 
 #[cfg(windows)]
+fn set_taskbar_icon(window: windows_sys::Win32::Foundation::HWND) {
+    use tauri::utils::platform::WINDOWS_APP_ICON_RESOURCE_ID;
+    use windows_sys::Win32::{
+        System::LibraryLoader::GetModuleHandleW,
+        UI::WindowsAndMessaging::{LoadIconW, SendMessageW, ICON_BIG, WM_SETICON},
+    };
+
+    // LoadIconW returns a shared handle to the same executable resource used by shortcuts.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        if module.is_null() {
+            return;
+        }
+        let icon_name = std::ptr::without_provenance(usize::from(WINDOWS_APP_ICON_RESOURCE_ID));
+        let icon = LoadIconW(module, icon_name);
+        if !icon.is_null() {
+            SendMessageW(window, WM_SETICON, ICON_BIG as usize, icon as isize);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn style_title_bar(handle: windows_sys::Win32::Foundation::HWND, focused: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
@@ -626,6 +648,7 @@ fn run(rehearsal_data: Option<PathBuf>) {
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]
                 if let Ok(handle) = window.hwnd() {
+                    set_taskbar_icon(handle.0);
                     style_title_bar(handle.0, window.is_focused().unwrap_or(false));
                 }
                 if rehearsal_data.is_some() {
