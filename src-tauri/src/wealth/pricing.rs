@@ -12,6 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const OVERNIGHT_EPOCH: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+
 #[derive(Clone, Debug)]
 pub struct Mark {
     pub date: NaiveDate,
@@ -76,7 +78,7 @@ pub struct MarketCache {
 
 impl MarketCache {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let conn = Connection::open(path).map_err(db_error)?;
+        let mut conn = Connection::open(path).map_err(db_error)?;
         conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS bars (
                 symbol TEXT NOT NULL, split_adjusted INTEGER NOT NULL CHECK(split_adjusted IN (0, 1)),
@@ -87,6 +89,21 @@ impl MarketCache {
                 symbol TEXT NOT NULL, split_adjusted INTEGER NOT NULL, through_date TEXT NOT NULL,
                 PRIMARY KEY(symbol, split_adjusted)
             ) STRICT;").map_err(db_error)?;
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(db_error)?;
+        if version == 0 {
+            let start = (OVERNIGHT_EPOCH - Days::new(1)).to_string();
+            let tx = conn.transaction().map_err(db_error)?;
+            // Old cache entries have no original timestamp, so refetch only the affected period.
+            tx.execute("DELETE FROM bars WHERE session >= ?1", [&start])
+                .map_err(db_error)?;
+            tx.execute("DELETE FROM fetched WHERE through_date >= ?1", [&start])
+                .map_err(db_error)?;
+            tx.pragma_update(None, "user_version", 1)
+                .map_err(db_error)?;
+            tx.commit().map_err(db_error)?;
+        }
         Ok(Self {
             db: Mutex::new(conn),
             calls: Mutex::new(VecDeque::new()),
@@ -119,13 +136,21 @@ impl MarketCache {
         mut targets: BTreeSet<(String, bool)>,
     ) -> Result<BTreeSet<(String, bool)>, String> {
         let db = self.db.lock().map_err(|_| "The market cache is busy.")?;
-        let mut query = db
-            .prepare("SELECT symbol, split_adjusted FROM fetched WHERE through_date >= ?1")
-            .map_err(db_error)?;
+        let mut query = db.prepare(
+            "SELECT f.symbol, f.split_adjusted FROM fetched f WHERE f.through_date >= ?1
+             AND EXISTS (SELECT 1 FROM bars b WHERE b.symbol = f.symbol AND b.split_adjusted = f.split_adjusted
+                         AND (b.session >= ?1 OR b.retrieved >= ?2))",
+        ).map_err(db_error)?;
+        // A provider lag, holiday, or thinly traded symbol may produce no bar for the requested date.
+        let retry_cutoff = now - chrono::TimeDelta::minutes(15);
         let fresh = query
-            .query_map([available_through(now).to_string()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_map(
+                params![
+                    available_through(now).to_string(),
+                    retry_cutoff.to_rfc3339()
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .map_err(db_error)?;
         for item in fresh {
             targets.remove(&item.map_err(db_error)?);
@@ -186,28 +211,27 @@ impl MarketCache {
         let _guard = self.network.lock().await;
         let now = Utc::now();
         let last = available_through(now);
+        let through = last.to_string();
         let start = last
             .checked_sub_months(Months::new(24))
             .ok_or("Invalid market history window.")?
             + Days::new(2);
         {
             let db = self.db.lock().map_err(|_| "The market cache is busy.")?;
-            let prior: Option<String> = db
+            let latest: Option<String> = db
                 .query_row(
-                    "SELECT through_date FROM fetched WHERE symbol=?1 AND split_adjusted=?2",
+                    "SELECT session FROM bars WHERE symbol=?1 AND split_adjusted=?2 ORDER BY session DESC LIMIT 1",
                     params![symbol, benchmark],
                     |row| row.get(0),
                 )
                 .optional()
                 .map_err(db_error)?;
-            if prior
-                .as_deref()
-                .is_some_and(|date| date >= last.to_string().as_str())
-            {
+            if let Some(latest_session) = latest.filter(|date| date >= &through) {
                 return Ok(FetchResult {
                     symbol,
                     downloaded: 0,
                     used_cache: true,
+                    latest_session,
                 });
             }
         }
@@ -240,6 +264,11 @@ impl MarketCache {
             .await
             .map_err(|_| "Massive returned unreadable daily price data.")?;
         let parsed = daily_sessions(bars, &symbol, benchmark, start, last)?;
+        let latest_session = parsed
+            .last_key_value()
+            .ok_or("Massive returned no trading sessions.")?
+            .0
+            .to_string();
         let fetched = Utc::now().to_rfc3339();
         let mut db = self.db.lock().map_err(|_| "The market cache is busy.")?;
         let tx = db.transaction().map_err(db_error)?;
@@ -255,12 +284,13 @@ impl MarketCache {
                 DO UPDATE SET micros=excluded.micros, retrieved=excluded.retrieved", params![symbol, benchmark, date.to_string(), price.0, fetched]).map_err(db_error)?;
         }
         tx.execute("INSERT INTO fetched VALUES (?1, ?2, ?3) ON CONFLICT(symbol,split_adjusted) DO UPDATE SET through_date=excluded.through_date",
-            params![symbol, benchmark, last.to_string()]).map_err(db_error)?;
+            params![symbol, benchmark, through]).map_err(db_error)?;
         tx.commit().map_err(db_error)?;
         Ok(FetchResult {
             symbol,
             downloaded: parsed.len(),
             used_cache: false,
+            latest_session,
         })
     }
 }
@@ -302,7 +332,7 @@ fn daily_sessions(
     for bar in bars.results {
         let instant = DateTime::from_timestamp_millis(bar.time)
             .ok_or("The market bar timestamp is invalid.")?;
-        let date = eastern_date(instant);
+        let date = daily_trade_date(instant);
         if !(start..=end).contains(&date)
             || sessions.insert(date, market_price(&bar.close)?).is_some()
         {
@@ -321,6 +351,7 @@ pub struct FetchResult {
     symbol: String,
     downloaded: usize,
     pub used_cache: bool,
+    latest_session: String,
 }
 
 fn market_price(value: &Number) -> Result<Price, String> {
@@ -362,8 +393,15 @@ fn eastern_time(instant: DateTime<Utc>) -> NaiveDateTime {
     (instant - chrono::TimeDelta::hours(if daylight { 4 } else { 5 })).naive_utc()
 }
 
-fn eastern_date(instant: DateTime<Utc>) -> NaiveDate {
-    eastern_time(instant).date()
+fn daily_trade_date(instant: DateTime<Utc>) -> NaiveDate {
+    let eastern = eastern_time(instant);
+    let date = eastern.date();
+    // Daily bars beginning at 9 PM ET belong to the session ending the next day.
+    if date >= OVERNIGHT_EPOCH - Days::new(1) && eastern.hour() == 21 {
+        date + Days::new(1)
+    } else {
+        date
+    }
 }
 
 fn available_through(now: DateTime<Utc>) -> NaiveDate {
@@ -401,13 +439,79 @@ mod tests {
             .db
             .lock()
             .unwrap()
-            .execute("INSERT INTO fetched VALUES ('VOO',0,'2026-07-13')", [])
+            .execute_batch("INSERT INTO fetched VALUES ('VOO',0,'2026-07-13');
+                INSERT INTO bars VALUES ('VOO',0,'2026-07-13',123000000,'2026-07-14T00:30:00+00:00');")
             .unwrap();
         let targets = BTreeSet::from([("VOO".into(), false), ("VOO".into(), true)]);
         assert_eq!(
             cache.due(after, targets).unwrap(),
             BTreeSet::from([("VOO".into(), true)])
         );
+    }
+
+    #[test]
+    fn overnight_bars_are_labeled_with_the_date_the_session_ends() {
+        let timestamp = |value: &str| value.parse::<DateTime<Utc>>().unwrap();
+        let rows = [
+            ("2026-12-04T05:00:00Z", "2026-12-04"),
+            ("2026-12-07T02:00:00Z", "2026-12-07"),
+            ("2026-12-17T02:00:00Z", "2026-12-17"),
+            ("2027-07-07T01:00:00Z", "2027-07-07"),
+        ];
+        for (value, session) in rows {
+            let instant = timestamp(value);
+            let date = session.parse().unwrap();
+            let provider = Bars {
+                ticker: "VOO".into(),
+                adjusted: false,
+                status: "OK".into(),
+                next_url: None,
+                results: vec![Bar {
+                    time: instant.timestamp_millis(),
+                    close: Number::from(661),
+                }],
+            };
+            let parsed = daily_sessions(provider, "VOO", false, date, date).unwrap();
+            assert_eq!(parsed[&date], Price(661_000_000));
+        }
+    }
+
+    #[test]
+    fn reopens_legacy_cache_and_refetches_only_affected_bars() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("market.sqlite");
+        let cache = MarketCache::open(&path).unwrap();
+        cache
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "PRAGMA user_version=0;
+             INSERT INTO fetched VALUES ('VOO',0,'2026-12-17');
+             INSERT INTO bars VALUES ('VOO',0,'2026-12-04',123000000,'2026-12-19T00:34:00+00:00'),
+                                     ('VOO',0,'2026-12-16',124000000,'2026-12-19T00:34:00+00:00');",
+            )
+            .unwrap();
+        drop(cache);
+        let cache = MarketCache::open(&path).unwrap();
+        assert_eq!(cache.read().unwrap()[&("VOO".into(), false)].len(), 1);
+        let now: DateTime<Utc> = "2026-12-19T00:50:00Z".parse().unwrap();
+        let targets = BTreeSet::from([("VOO".into(), false)]);
+        assert_eq!(cache.due(now, targets.clone()).unwrap(), targets);
+        cache
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO fetched VALUES ('VOO',0,'2026-12-17');
+             INSERT INTO bars VALUES ('VOO',0,'2026-12-16',124000000,'2026-12-19T00:34:00+00:00');",
+            )
+            .unwrap();
+        assert!(cache
+            .due(now - chrono::TimeDelta::minutes(5), targets.clone())
+            .unwrap()
+            .is_empty());
+        assert_eq!(cache.due(now, targets.clone()).unwrap(), targets);
     }
 
     #[test]
@@ -471,7 +575,7 @@ mod tests {
             cache.reserve().unwrap();
         }
         assert!(cache.reserve().unwrap_err().contains("five-request"));
-        let last = eastern_date(Utc::now()) - Days::new(1);
+        let last = available_through(Utc::now());
         {
             let db = cache.db.lock().unwrap();
             db.execute(

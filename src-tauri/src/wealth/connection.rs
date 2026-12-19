@@ -213,9 +213,10 @@ mod tests {
         let cache = MarketCache::open(&cache_path).unwrap();
         rusqlite::Connection::open(cache_path)
             .unwrap()
-            .execute(
-                "INSERT INTO fetched VALUES ('VOO',0,'2099-01-01'), ('VOO',1,'2099-01-01')",
-                [],
+            .execute_batch(
+                "INSERT INTO fetched VALUES ('VOO',0,'2099-01-01'), ('VOO',1,'2099-01-01');
+                 INSERT INTO bars VALUES ('VOO',0,'2099-01-01',100000000,'2099-01-01T00:00:00+00:00'),
+                                         ('VOO',1,'2099-01-01',100000000,'2099-01-01T00:00:00+00:00');",
             )
             .unwrap();
         let client = Client::builder()

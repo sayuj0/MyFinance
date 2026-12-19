@@ -172,20 +172,18 @@ function MarketFetch({ choices, benchmark, refresh, close, batch = [], benchmark
       if (keyInput.current) keyInput.current.value = "";
       const selected = benchmarkOnly ? [benchmark] : scope === "batch" ? batch : [fieldText(values, "override") || fieldText(values, "symbol")];
       setMessage(undefined);
-      const refreshed: string[] = [];
-      const cached: string[] = [];
+      const prices: string[] = [];
       try {
         for (const symbol of selected) {
-          const result = await invoke<{ symbol: string; downloaded: number; usedCache: boolean }>("investment_fetch_prices",
+          const result = await invoke<{ symbol: string; latestSession: string; usedCache: boolean }>("investment_fetch_prices",
             { apiKey: key || null, symbol, benchmark: benchmarkOnly });
-          if (result.usedCache) cached.push(result.symbol);
-          else refreshed.push(result.symbol);
+          prices.push(`${result.symbol} · Latest ${formatSnapshotDate(result.latestSession)} session${result.usedCache ? " (cached)" : ""}`);
         }
       } finally {
-        if (refreshed.length || cached.length) {
+        if (prices.length) {
           await refresh();
           window.dispatchEvent(new Event("planning-updated"));
-          setMessage([refreshed.length && `Updated ${refreshed.join(", ")}.`, cached.length && `Already cached ${cached.join(", ")}.`].filter(Boolean).join(" "));
+          setMessage(prices.join(" | "));
         }
       }
     }}>

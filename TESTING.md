@@ -1,5 +1,11 @@
 # Testing
 
+## Massive session dates in 0.7.7
+
+All 54 release tests and nine native workflow groups passed. Coverage includes the December 2026 overnight timestamp change, the legacy cache migration, and retrying when a request returns only older bars. Historical test cases cover both standard and daylight time in New York. [Massive daily bar format](https://massive.com/docs/rest/stocks/aggregates/custom-bars)
+
+The installed update reused the saved Massive connection and automatically populated both VOO series through the December 17, 2026 session. The previous build had displayed that session as December 16. The verification occurred before Massive released the December 18 daily bar. [Massive release timing](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data)
+
 ## Automatic market refresh in 0.7.6
 
 All 52 release tests and nine native workflow groups passed. The new checks exercise Windows-protected key storage across reopen, replacing and removing the key, session cutoff and weekend handling, and skipping current cached series. The native check uses a synthetic key and disables provider access. It verifies the one-time Settings setup, a fetch dialog that uses the saved credential, and removal during an automatic refresh.
