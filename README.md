@@ -10,8 +10,39 @@ MyFinance is a local-first Windows desktop app for personal financial planning. 
 
 - **Overview and planning.** Inspect net worth history, arrange dashboard widgets, and compare what-if scenarios for debt payoff, major purchases, and savings.
 - **Market data.** View intraday VOO trades from Alpaca’s free IEX feed alongside end-of-day prices and benchmark history from Massive. Each feed uses your own credentials.
-- **Luna-assisted setup.** The assistant asks for the information needed to fill in the workspace. Sharing saved financial data and applying changes each require a separate local approval. Public web research depends on the connected ChatGPT account’s search support. [Verification notes](TESTING.md)
+- **AI-assisted setup.** Choose your assistant model and work through guided setup. Sharing saved financial data and applying changes each require a separate local approval. Public web research depends on the connected ChatGPT account’s search support. [Verification notes](TESTING.md)
 - **Local storage.** Financial records live in SQLite. Windows protects saved provider credentials, and exportable backups are passphrase-encrypted. [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
+
+## Screenshots
+
+Each view uses synthetic financial data. Select a screenshot to see it full size.
+
+<table>
+  <tr>
+    <th width="50%" scope="col">Finances</th>
+    <th width="50%" scope="col">Investments</th>
+  </tr>
+  <tr>
+    <td><a href="docs/myfinance-finance-income.png"><img src="docs/myfinance-finance-income.png" width="640" alt="Finances showing income profiles, paycheck estimates, and payroll breakdown"></a></td>
+    <td><a href="docs/myfinance-investments-portfolio.png"><img src="docs/myfinance-investments-portfolio.png" width="640" alt="Investments showing portfolio value, gains, and allocation by security"></a></td>
+  </tr>
+  <tr>
+    <th scope="col">Loans &amp; Debt</th>
+    <th scope="col">Savings &amp; Goals</th>
+  </tr>
+  <tr>
+    <td><a href="docs/myfinance-loans-debt.png"><img src="docs/myfinance-loans-debt.png" width="640" alt="Loans and Debt showing balances, required payments, and payoff options"></a></td>
+    <td><a href="docs/myfinance-savings-goals.png"><img src="docs/myfinance-savings-goals.png" width="640" alt="Savings and Goals showing target funding and monthly cash flow coverage"></a></td>
+  </tr>
+  <tr>
+    <th scope="col">Vacations</th>
+    <th scope="col">Planning</th>
+  </tr>
+  <tr>
+    <td><a href="docs/myfinance-vacations.png"><img src="docs/myfinance-vacations.png" width="640" alt="Vacations showing a trip budget, savings progress, and cost estimates"></a></td>
+    <td><a href="docs/myfinance-planning-calendar.png"><img src="docs/myfinance-planning-calendar.png" width="640" alt="Planning showing the Financial Calendar with paydays, bills, and milestones"></a></td>
+  </tr>
+</table>
 
 ## Install and launch
 
@@ -28,7 +59,7 @@ Build the Windows installer using the commands below. The x64 setup executable i
 - **Savings & Goals** and **Vacations** let you set targets, track amounts saved, compare travel budgets, and see the effect of the funding plans on monthly cash flow. **Finances → Paycheck Allocation** plans how to use each regular paycheck after baseline reserves.
 - **Planning** compares what-if scenarios, finances major purchases, estimates tax balances, and displays the Financial Calendar. The toolbar bell opens the reminder inbox. Optional Windows notifications are available from the Calendar while the app is open.
 - The compact sidebar preference, financial privacy switch, and model preference persist across launches.
-- **Settings → AI & models** starts with **GPT-6 Luna**. Choose another preferred model or refresh the list from your connected ChatGPT account.
+- Under **Settings → AI & models**, choose a preferred assistant model or refresh the list from your connected ChatGPT account.
 - Open **AI Assistant** near the bottom of the sidebar to type a message or choose **Set up MyFinance**. Each request to share saved financial data or apply proposed changes has a local review.
 - **Settings → Backup & restore** creates or opens a passphrase-protected `.mfbackup` archive. Restore validates the archive and saves an encrypted recovery copy before replacing current workspace data. Keep your passphrase with your recovery records.
 - **Settings → Diagnostics** contains the Phase 0 ChatGPT, synthetic fixture, and VOO checks. Diagnostic records and credentials stay outside workspace archives.

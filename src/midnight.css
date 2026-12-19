@@ -118,7 +118,7 @@ h1 { font-size: clamp(33px, 4.1vw, 54px); font-weight: 530; }
 .assistant-composer:focus-within { border-color: #c78cff; }
 .finance-panel { background-color: #191026bf; }
 .finance-metrics > div { background: linear-gradient(155deg, #3c2454a2, #201530a0); border-color: #9f72c735; }
-.finance-metrics dd { font-size: clamp(18px, 2.2vw, 28px); font-weight: 510; overflow-wrap: anywhere; }
+.finance-metrics dd { font-size: clamp(18px, 2.2vw, 28px); font-weight: 510; }
 .plan-cards { gap: 13px; }
 .page[data-page="vacations"] .plan-cards > .surface {
   background: radial-gradient(ellipse at 100% 0%, #433a7f55, transparent 70%), var(--surface);
